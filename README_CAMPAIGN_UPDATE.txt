@@ -1,0 +1,55 @@
+JOSHUA – THE PROMISED LAND | Chapter 1: Rephidim
+
+Story basis: Exodus 17:1–16; Deuteronomy 25:17–19 provides additional context.
+Dialogue is an original paraphrase. The commander, combat waves, powers, geography and
+visual staging are fictional adaptations, not claims made by the biblical text.
+
+New Game starts Chapter 1. Eight mission checkpoints save in browser local storage.
+The other chapters remain the existing prototypes. Internet is required for the
+Three.js CDN. Keep index.html, humans.js and chars.json together and serve via
+GitHub Pages or a local web server. Landscape recommended.
+
+Chapter 1: timed dialogue and cinematic camera shots; arrival and complaint;
+Horeb water sequence; Moses' charge; three combat waves with support cycle;
+commander encounter; return and memorial. Procedural assets only.
+No device playtest has been performed.
+
+Chapter 2: The Twelve Spies (Numbers 13–14). Eight story stages with a
+procedural Eshcol vineyard and limestone hills, fruit cluster, assembly,
+paraphrased dialogue and checkpoint progression. Other chapters remain
+prototypes except Chapter 1 and the existing Jericho sequence. The landscape
+is a compact dramatized representation, not a geographic reconstruction.
+
+Chapter 2 fixes: nine stages, moving patrols with detection and retry, fruit
+pickup, carried cluster and return route, corrected dialogue indexing.
+Chapter 3: Plains of Moab, nine story stages based on Deuteronomy 31–34 and
+Joshua 1:1–9; original paraphrased dialogue, plateau and council camp.
+Mountain and river views are compact dramatizations. All stages save at entry.
+Other chapters remain prototypes. Syntax checked; browser playtesting pending.
+
+Chapter 8: Mount Ebal and Gerizim (Joshua 8:30–35). Seven stages: assembly,
+uncut stone collection, progressive altar construction, offerings, inscription,
+assembly beside the ark, and reading the law. Procedural valley and two slopes,
+assembly, altar and scroll. Dialogue is original paraphrase; geography and
+interaction are dramatized. Offerings and reading are represented by timed
+interactions and dialogue, not a full ritual simulation. Syntax checked; no
+browser or device playtest performed. Earlier chapters retained.
+
+GRAPHICS UPGRADE (26 Dec 2026)
+New file graphics.js (sky, sand, mountains, pyramids, tents, palms, fires,
+colour grade). Upload it together with index.html, humans.js and chars.json.
+visual-detail.js is no longer used and can be deleted.
+Pyramids: set PYRAMIDS=false at the top of graphics.js to remove them.
+On a slow phone choose Settings > Quality > Medium.
+Also fixed: chapter 5 and chapter 9 did not load; chapters 8 and 9 crashed on
+their final stage and ran their build/inspect actions one stage early.
+Checked in a desktop headless browser at phone size; not tested on a phone.
+
+ART PASS (26 Dec 2026)
+New files: citadel.js (Jericho towers, gate, citadel, armies), ui.js (HUD, minimap,
+dialogue box, title screen), art.js (images cut from the supplied paintings).
+Upload ALL files together: index.html, humans.js, graphics.js, citadel.js, ui.js,
+art.js, chars.json.
+On a slow phone choose Settings > Quality > Medium (fewer soldiers) or Low (none).
+Checked in a desktop headless browser at phone size; not tested on a phone.
+Also: life.js is required; upload all files together. T = talk.
