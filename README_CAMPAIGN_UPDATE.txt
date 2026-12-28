@@ -52,4 +52,15 @@ Upload ALL files together: index.html, humans.js, graphics.js, citadel.js, ui.js
 art.js, chars.json.
 On a slow phone choose Settings > Quality > Medium (fewer soldiers) or Low (none).
 Checked in a desktop headless browser at phone size; not tested on a phone.
-Also: life.js is required; upload all files together. T = talk.
+
+
+---- Living world update (December 2026) ----
+New files: nav.js (collision and pathfinding), life.js (people's behaviour),
+story.js and lines.js (camp at Gilgal, side stories, dialogue). Upload every file together.
+- Solid collision and route finding for the player, companions, enemies and people.
+- People walk, work, sit, talk, react and greet; a Talk button (or F) opens conversation.
+- New menu entry: The camp at Gilgal, with a day cycle, side stories, choices, scrolls
+  and a Journal. It changes as chapters are finished.
+- PlayStation button layout restored; double-tap fullscreen can be turned off in Settings.
+- Smoother skin, faces, eyes, hair and armour.
+Tested in a desktop headless browser only. No phone playtest.

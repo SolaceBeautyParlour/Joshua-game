@@ -154,14 +154,16 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import * as GFX from './graphics.js';
 import {createJericho} from './citadel.js';
 import {createUI} from './ui.js';
+import {createNav} from './nav.js';
 import {createLife} from './life.js';
+import {createStory} from './story.js';
 const $=id=>document.getElementById(id), R=Math.random, TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const angDiff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 
 /* ---------- settings and save ---------- */
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
-const cfg=Object.assign({quality:'high',battery:false,dynres:true,size:1,opacity:.85,sens:1,sound:true,assist:true,dblTap:true},store.get('joshua.cfg'));
+const cfg=Object.assign({dbltap:true,quality:'high',battery:false,dynres:true,size:1,opacity:.85,sens:1,sound:true,assist:true},store.get('joshua.cfg'));
 let save=store.get('joshua.save');
 if(save&&!['march','battle','boss','done'].includes(save.phase))save=null;
 function checkpoint(phase,day=1){save={phase,day,stats:{...stats}};save.savedAt=new Date().toISOString();if(!store.set('joshua.save',save))console.warn('Local save unavailable')}
@@ -176,8 +178,8 @@ document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(60,1,.1,520);
 scene.background=new THREE.Color(0x9fc4e8); scene.fog=new THREE.Fog(0xd9c6a0,60,190);
 const hemi=new THREE.HemisphereLight(0xcfe3ff,0x8a6a40,1.3); scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffe2b0,2); sun.position.set(25,45,20); scene.add(sun,sun.target);
-sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,far:130}); sun.shadow.bias=-.0003; sun.shadow.normalBias=.035; sun.shadow.camera.updateProjectionMatrix();
+const sun=new THREE.DirectionalLight(0xffe2b0,2); sun.position.set(25,45,20); scene.add(sun,sun.target);const sunDir=sun.position.clone();
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-23,right:23,top:23,bottom:-23,far:130}); sun.shadow.bias=-.0003; sun.shadow.normalBias=.035; sun.shadow.camera.updateProjectionMatrix();
 let resScale=1;
 function resize(){
   const q={low:1,medium:1.35,high:1.7}[cfg.quality];
@@ -417,7 +419,7 @@ rahab.g.position.set(rahabPos.x*.86,0,rahabPos.z*.86);rahab.g.rotation.y=RAHAB+M
 // Rahab's household: visible only during the rescue and escort.
 const rescueFamily=[];
 for(const [i,tunic] of [0x9b7450,0x87604c,0x7d8160,0xb48a62].entries()){
- const h=human({variant:i===1?'woman':'elder',lod:cfg.quality!=='high',skin:0xa87550,tunic,long:true,hair:i===0?0xb0a08c:0x302016,beard:i===0?0x897765:null});
+ const h=human({variant:i===1?'woman':'elder',lod:true,skin:0xa87550,tunic,long:true,hair:i===0?0xb0a08c:0x302016,beard:i===0?0x897765:null});
  h.g.visible=false;scene.add(h.g);rescueFamily.push(h);
 }
 let rescue=null;
@@ -436,12 +438,13 @@ function tickRescue(dt){
  const actors=[rahab,...rescueFamily];
  for(let i=0;i<actors.length;i++){
   const h=actors[i],q=h.g.position,target=i===0?p:actors[i-1].g.position;
-  const dx=target.x-q.x,dz=target.z-q.z,d=Math.hypot(dx,dz),speed=d>2.1?Math.min(4.5,(d-1.5)*2):0;
-  if(speed){q.x+=dx/d*speed*dt;q.z+=dz/d*speed*dt;h.g.rotation.y=Math.atan2(dx,dz);}
+  const d=Math.hypot(target.x-q.x,target.z-q.z),speed=d>1.3?Math.min(5,(d-1)*2.4):0;
+  if(speed){const w=nav.steer(h,q,target,dt),dx=w.x-q.x,dz=w.z-q.z,l=Math.hypot(dx,dz)||1;q.x+=dx/l*Math.min(l,speed*dt);q.z+=dz/l*Math.min(l,speed*dt);h.g.rotation.y=Math.atan2(dx,dz);}
+  nav.move(q,.34);
   animate(h,dt,speed/4,null,false,time+i);
  }
  const exit={x:0,z:35};beacon.position.set(exit.x,7,exit.z);beacon.visible=true;
- if(Math.hypot(p.x-exit.x,p.z-exit.z)<3&&actors.every(h=>Math.hypot(h.g.position.x-exit.x,h.g.position.z-exit.z)<6)){
+ if(Math.hypot(p.x-exit.x,p.z-exit.z)<3&&actors.every(h=>Math.hypot(h.g.position.x-exit.x,h.g.position.z-exit.z)<9)){
   clearRescue();beacon.visible=false;wave=2.8;cap('Rahab and her household are safe outside the city. (Joshua 6:23–25)',4);fade(startBoss);
  }else if(Math.hypot(p.x-lead.x,p.z-lead.z)>12){obj('Wait for Rahab and her household');}else obj('Escort Rahab’s household to the marked exit');
 }
@@ -463,10 +466,12 @@ mesh(box(1.1,.8,1.8),0xd9a520,ark,0,2.55,-1,true);mesh(box(1.3,.14,2),0xffd45a,a
 for(const x of[-.75,.75])mesh(box(.1,.1,4.2),0xb8860b,ark,x,2.3,-1);
 for(const z of[-1.55,-.45]){mesh(new THREE.ConeGeometry(.16,.55,6),0xffd45a,ark,0,3.35,z);for(const x of[-.3,.3])mesh(box(.5,.05,.25),0xffd45a,ark,x,3.45,z).rotation.z=x}
 
+const nav=createNav();let story=null;
+const life=createLife(nav,scene,cam);
 const ui=createUI({
-  title:()=>gameMode==='campaign'?chapters[campaign.id-1][0]:gameMode==='training'?'Training grounds':gameMode==='arena'?'Battle arena':'The Fall of Jericho',
+  title:()=>gameMode==='camp'?'The camp at Gilgal':gameMode==='campaign'?chapters[campaign.id-1][0]:gameMode==='training'?'Training grounds':gameMode==='arena'?'Battle arena':'The Fall of Jericho',
   phase:()=>phase,
-  map:()=>({x:P.pos.x,z:P.pos.z,yaw:camYaw,face:P.face,down:collapsed,blocks:gameMode==='campaign'?chapterObstacles:houses,foes:enemies.filter(e=>!e.dead).map(e=>e.h.g.position)})});
+  map:()=>({x:P.pos.x,z:P.pos.z,yaw:camYaw,face:P.face,down:collapsed,blocks:gameMode==='campaign'||gameMode==='camp'?chapterObstacles:houses,foes:enemies.filter(e=>!e.dead).map(e=>e.h.g.position)})});
 /* ---------- state ---------- */
 let phase='menu',paused=true,time=0,slow=0,shake=0,seq=null,flashV=0;
 let stats={time:0,taken:0,combo:0,kills:0,falls:0};
@@ -482,14 +487,14 @@ function setSky(k){ // Daylight remains readable; only the final siege uses a wa
   skyU.hor.value.set(0xaed2f0).lerp(col.set(0xf2bf8e),k);
   scene.fog.color.set(k<.2?0xc3cfdc:0xcdbfae).lerp(col.set(0xd2a684),k<.2?0:k);scene.fog.near=55;scene.fog.far=260;
   sun.color.set(0xffd29a).lerp(col.set(0xfff4e2),k<.2?1:0);sun.intensity=3.5-k*.6;hemi.color.set(0xb4d0ff);hemi.groundColor.set(0xb88558);hemi.intensity=.95;
-  sun.position.set(30-k*30,29-k*8,22);
+  sunDir.set(30-k*30,29-k*8,22);
 }
 function hudMode(m){ /* none | march | battle */
   $('joy').classList.toggle('hide',m==='none');$('hpw').classList.toggle('hide',m!=='battle');$('pauseB').classList.toggle('hide',phase==='menu');
   $('btns').classList.toggle('hide',m!=='battle');document.body.classList.toggle('cine',m==='none'&&phase!=='menu');
   if(m!=='battle'){$('boss').classList.add('hide');$('combo').textContent=''}}
 function clearEnemies(){winT=0;beacon.visible=false;for(const e of enemies)scene.remove(e.h.g,e.tell);enemies.length=0;boss=null}
-function resetPlayer(x,z,face){P.pos.set(x,0,z);Object.assign(P,{counterT:0,sprintT:0,airN:0,y:0,vy:0,face,hp:100,st:100,act:null,inv:1,focus:0,shield:0,combo:0,lock:null,queued:false,stun:0});for(const k in P.cd)P.cd[k]=0;camYaw=face;camPitch=.13;hero.g.position.copy(P.pos);hero.g.rotation.y=face}
+function resetPlayer(x,z,face){nav.forget(P.pos);P.pos.set(x,0,z);Object.assign(P,{counterT:0,sprintT:0,airN:0,y:0,vy:0,face,hp:100,st:100,act:null,inv:1,focus:0,shield:0,combo:0,lock:null,queued:false,stun:0});for(const k in P.cd)P.cd[k]=0;camYaw=face;camPitch=.13;hero.g.position.copy(P.pos);hero.g.rotation.y=face}
 
 /* ---------- phases ---------- */
 function startOpening(){
@@ -520,7 +525,9 @@ function startMarch(day){
   cap(day===1?'Stay close to the ark. The people march in silence. (Joshua 6:10)':day===7?'The seventh day: seven circuits around the city.':'Day '+day+': once around the city.',day===1?6:3.5);
 }
 function placeProcession(){
-  for(const m of marchers){const a=march.a+m.oz/40,r=40+m.ox;m.h.g.position.set(Math.sin(a)*r,0,Math.cos(a)*r);m.h.g.rotation.y=a+Math.PI/2}
+  for(const m of marchers){const a=march.a+m.oz/40,r=40+m.ox;m.bx=Math.sin(a)*r;m.bz=Math.cos(a)*r;
+    /* px,pz: a step aside to let someone past, eased back into the rank afterwards */
+    m.px=(m.px||0)*.985;m.pz=(m.pz||0)*.985;m.h.g.position.set(m.bx+m.px,0,m.bz+m.pz);m.h.g.rotation.y=a+Math.PI/2}
   const a=march.a-1/40;ark.position.set(Math.sin(a)*40,0,Math.cos(a)*40);ark.rotation.y=a+Math.PI/2;}
 /* ark pieces are modelled around z=-1, so shift the group origin to match */
 ark.children.forEach(c=>c.position.z+=1);
@@ -529,7 +536,7 @@ function updateMarch(dt){
   const d=Math.hypot(P.pos.x-ark.position.x,P.pos.z-ark.position.z), near=d<13;
   if(near){march.t+=dt;march.a+=march.speed/40*dt;march.far=0}else{march.far+=dt;if(march.far>1.5&&march.far-dt<=1.5)cap('Return to the ark. The march waits for you.',3)}
   placeProcession();
-  for(const m of marchers)animate(m.h,dt,near&&m.act!=='carry'?.45:near?.35:0,m.act==='carry'?{name:'carry',t:0}:m.act==='blow'&&near?{name:'blow',t:0}:null,false,time+m.oz);
+  for(const m of marchers){const k=(time*.21+m.oz*.37+m.ox)%5;animate(m.h,dt,near&&m.act!=='carry'?.45:near?.35:0,m.act==='carry'?{name:'carry',t:0}:m.act==='blow'&&near?{name:'blow',t:0}:!near&&k<1.6?{name:k<.8?'look':'talk',t:time+m.oz}:null,false,time+m.oz+m.ox*3);}
   if(near){march.hornT=(march.hornT??1)-dt;if(march.hornT<0){horn(1.6);march.hornT=6}}
   if(march.day===7){const lap=Math.min(7,1+Math.floor(march.t/march.len*7));if(lap!==march.lap){march.lap=lap;cap('Circuit '+lap+' of 7',2);horn(1)}
     obj('Day 7 · Circuit '+lap+'/7 · Stay with the ark')}
@@ -583,14 +590,14 @@ function victory(){
     view(p.x+Math.sin(a)*5,2.6,p.z+Math.cos(a)*5,p.x,1.6,p.z);
     if(this.t>5){seq=null;results()}}};
   cap('“And Joshua saved Rahab the harlot alive, and her father’s household…” (6:25)',5);
-  if(gameMode==='story'){unlockChapter(7);save={version:4,phase:'campaign',chapter:7,stage:0,stats:{...stats}};store.set('joshua.save',save);}
+  if(gameMode==='story'){story.chapterDone(6);unlockChapter(7);save={version:4,phase:'campaign',chapter:7,stage:0,stats:{...stats}};store.set('joshua.save',save);}
 }
 function results(){
   cap('',.1);$('cap').style.opacity=0;
   const s=stats,score=100-Math.min(40,s.taken/10)-s.falls*15+Math.min(10,s.combo/2),rank=score>=90?'S':score>=75?'A':score>=60?'B':'C';
   menu(`<h2>Mission complete: Jericho</h2><p style="font-size:52px;color:var(--gold)">${rank}</p>
   <p>Battle time ${Math.floor(s.time/60)}:${String(Math.floor(s.time%60)).padStart(2,'0')}<br>Best combo ${s.combo}<br>Opponents defeated ${s.kills}<br>Damage taken ${Math.round(s.taken)}<br>Retries ${s.falls}</p>`,
-  [['Next chapter',()=>startChapter(7)],['Play again',startOpening],['Main menu',mainMenu]]);
+  [['Next chapter',()=>startChapter(7)],['Visit the camp at Gilgal',startCamp],['Play again',startOpening],['Main menu',mainMenu]]);
 }
 function defeat(){
   stats.falls++;phase='dead';hudMode('none');const toBoss=!!boss;
@@ -600,6 +607,7 @@ function defeat(){
 /* ---------- enemies ---------- */
 function spawn(x,z,isBoss){
   const style=isBoss&&gameMode==='campaign'?bossStyles[campaign.id]:null;
+  const spot=nav.open(x,z,isBoss?.9:.55);x=spot.x;z=spot.z;
   const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{})}
     :{variant:'soldier',lod:true,skin:R()<.5?0x8a5838:0x9c6a48,tunic:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:R()<.6?0x140c08:null,spear:true,shield:0x54504e});
   h.fight=true;
@@ -662,7 +670,7 @@ function updateEnemy(e,dt){
     return;
   }
   if(e.dead){e.dead+=dt;animate(e.h,dt,0,{name:'down',t:Math.min(1,e.dead)},false,time);p.addScaledVector(e.kb,dt*3);e.kb.multiplyScalar(Math.pow(.01,dt));if(p.y>0&&e.dead<1.6){e.vy-=22*dt;p.y=Math.max(0,p.y+e.vy*dt)}if(e.dead>1.6&&!e.boss)p.y-=dt*.6;return}
-  if(e.state==='juggle'){e.vy-=(e.float>0?7:22)*dt;e.float=(e.float||0)-dt;p.y+=e.vy*dt;p.addScaledVector(e.kb,dt);e.kb.multiplyScalar(Math.pow(.01,dt));
+  if(e.state==='juggle'){nav.move(p,e.r);e.vy-=(e.float>0?7:22)*dt;e.float=(e.float||0)-dt;p.y+=e.vy*dt;p.addScaledVector(e.kb,dt);e.kb.multiplyScalar(Math.pow(.01,dt));
     animate(e.h,dt,0,{name:'juggle',t:0},true,time);
     if(p.y<=0){p.y=0;burst(p.x,.2,p.z,0xd8c49a,8,3);noise(.2,300,.4);if(e.smash){shake=Math.max(shake,.3);ring(p.x,p.z,0xffb060,3.5,.4);e.smash=false}setState(e,'recover',.9)}return}
   p.addScaledVector(e.kb,dt*4);e.kb.multiplyScalar(Math.pow(.002,dt));
@@ -681,13 +689,15 @@ function updateEnemy(e,dt){
     turn(7);
     const busy=enemies.filter(o=>!o.boss&&!o.dead&&(o.state==='wind'||o.state==='strike')).length;
     if(e.boss&&e.cool<=0&&e.ph>=2&&d>4&&R()<.7){e.atk=e.style===1?'charge':e.style===7?'leap':e.style===10?(e.ph===3?'charge':'leap'):e.style===11?(R()<.65?'charge':'leap'):e.style===12?(e.ph===3?'leap':'charge'):e.ph===3&&R()<.55?'charge':'leap';e.dir.set(P.pos.x,0,P.pos.z);setState(e,'wind',e.atk==='charge'?(e.style===11?.65:.8):(e.style===12?1.2:1))}
-    else if(d<reach&&e.cool<=0&&(e.boss||busy<2)){e.atk='swing';setState(e,'wind',e.boss?(e.ph===3?.55:.75):.7);tone(e.boss?120:220,.2,'square',.06)}
+    else if(d<reach&&e.cool<=0&&nav.sight(p,P.pos)&&(e.boss||busy<2)){e.atk='swing';setState(e,'wind',e.boss?(e.ph===3?.55:.75):.7);tone(e.boss?120:220,.2,'square',.06)}
     else {
       // Flank instead of stacking on the player; reserve attack slots.
       const side=e.flank??(e.flank=R()<.5?-1:1),want=e.boss?reach*.8:reach*(.78+.22*(busy>=2));
       let vx=0,vz=0;
-      if(d>want+.25){vx+=dx/d;vz+=dz/d}
-      if(!e.boss&&(busy>=2||d<reach+1)){vx+=side*dz/d*.7;vz-=side*dx/d*.7}
+      const way=nav.steer(e,p,P.pos,dt),open=way===P.pos,wx=way.x-p.x,wz=way.z-p.z,wd=Math.hypot(wx,wz)||1;
+      if(!open){vx=wx/wd;vz=wz/wd;g.rotation.y+=angDiff(Math.atan2(wx,wz),g.rotation.y)*Math.min(1,dt*10)}
+      else if(d>want+.25){vx+=dx/d;vz+=dz/d}
+      if(open&&!e.boss&&(busy>=2||d<reach+1)){vx+=side*dz/d*.7;vz-=side*dx/d*.7}
       for(const other of enemies){if(other===e||other.dead)continue;const op=other.h.g.position,ax=p.x-op.x,az=p.z-op.z,dd=Math.hypot(ax,az)||.01;if(dd<1.7){vx+=ax/dd*(1.7-dd);vz+=az/dd*(1.7-dd)}}
       const len=Math.hypot(vx,vz);if(len>.05){sp=e.boss?(e.ph===3?4.6:3.2):3.4;p.x+=vx/len*sp*dt;p.z+=vz/len*sp*dt}
     }
@@ -703,7 +713,7 @@ function updateEnemy(e,dt){
       e.tell.visible=e.atk==='leap'}
   }else if(e.state==='strike'){
     act={name:'strike',t:e.t/e.dur};
-    if(!e.hit&&e.t>.12){e.hit=true;if(d<reach+.5&&Math.abs(angDiff(toP,g.rotation.y))<1.4)damagePlayer(e,e.boss?(e.style===11?23:e.style===7?16:18):9)}
+    if(!e.hit&&e.t>.12){e.hit=true;if(d<reach+.5&&nav.sight(p,P.pos)&&Math.abs(angDiff(toP,g.rotation.y))<1.4)damagePlayer(e,e.boss?(e.style===11?23:e.style===7?16:18):9)}
     if(e.state==='strike'&&e.t>=e.dur){setState(e,'recover',e.boss?.6:.8)}
   }else if(e.state==='leap'){
     const k=Math.min(1,e.t/e.dur);p.lerpVectors(e.from,e.dir,k);p.y=Math.sin(k*Math.PI)*5;act={name:'wind',t:1};
@@ -719,20 +729,17 @@ function updateEnemy(e,dt){
     if(e.state==='roar')act={name:'raise',t:0};
     if(e.t>=e.dur){setState(e,'chase',0);e.cool=e.boss?(e.ph===3?.5:1.1):1.2+R()*1.6}
   }
-  collide(p,e.r);for(const o of enemies){if(o===e||o.dead)continue;const q=o.h.g.position,x=p.x-q.x,z=p.z-q.z,d=Math.hypot(x,z),m=e.r+o.r;if(d<m&&d>.01){p.x=q.x+x/d*m;p.z=q.z+z/d*m}};
+  collide(p,e.r);
   animate(e.h,dt,sp?.6:0,act,p.y>.1,time+e.max);
 
 }
-let life=null;
 function collide(p,r){
-  const push=(x,z,rr)=>{const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);if(d<rr&&d>.001){p.x=x+dx/d*rr;p.z=z+dz/d*rr}};
-  for(const h of (gameMode==='campaign'?chapterObstacles:houses))push(h.x,h.z,h.r+r);
-  life?.push(p,r);
   const d=Math.hypot(p.x,p.z);
   if(phase==='march'){const c=clamp(d,34,47)/(d||1);p.x*=c;p.z*=c;
     /* cannot run ahead of the trumpets */
     if(angDiff(Math.atan2(p.x,p.z),march.a)>.2){const a=march.a+.2,k=Math.hypot(p.x,p.z);p.x=Math.sin(a)*k;p.z=Math.cos(a)*k}}
   else if(d>40){p.x*=40/d;p.z*=40/d}
+  nav.move(p,r);
 }
 
 /* ---------- player ---------- */
@@ -740,7 +747,7 @@ const input={x:0,z:0,guard:false};
 function nearest(max=30){let best=null,bd=max;for(const e of enemies){if(e.dead)continue;const d=e.h.g.position.distanceTo(P.pos);if(d<bd){bd=d;best=e}}return best}
 function aim(max){const t=P.lock&&!P.lock.dead?P.lock:cfg.assist?nearest(max):null;if(t){const p=t.h.g.position;P.face=Math.atan2(p.x-P.pos.x,p.z-P.pos.z)}return t}
 function hitArc(range,arc,dmg,knock,stun,kind){let n=0;for(const e of[...enemies]){const p=e.h.g.position,dx=p.x-P.pos.x,dz=p.z-P.pos.z;
-  if(Math.hypot(dx,dz)<range+e.r&&Math.abs(angDiff(Math.atan2(dx,dz),P.face))<arc&&p.y-P.y<2.6&&P.y-p.y<3&&hurtEnemy(e,dmg,knock,stun,kind))n++}return n}
+  if(Math.hypot(dx,dz)<range+e.r&&nav.sight(P.pos,p)&&Math.abs(angDiff(Math.atan2(dx,dz),P.face))<arc&&p.y-P.y<2.6&&P.y-p.y<3&&hurtEnemy(e,dmg,knock,stun,kind))n++}return n}
 const busy=()=>P.act&&!['guard','light','air'].includes(P.act.name);
 function press(a){
   if(phase!=='battle'||paused||seq||P.hp<=0||P.stun>0)return;
@@ -842,7 +849,7 @@ function updatePlayer(dt){
     P.pos.x=clamp(P.pos.x,-10,-4);P.pos.z=clamp(P.pos.z,-18.7,-15.4);P.y=4.5;P.vy=0;
   }else collide(P.pos,.5);for(const e of enemies){if(e.dead||e.state==='juggle')continue;const p=e.h.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);
     if(d<e.r+.45&&d>.01&&P.y<1&&!(P.act&&['dodge','slide','dash'].includes(P.act.name))){P.pos.x=p.x+dx/d*(e.r+.45);P.pos.z=p.z+dz/d*(e.r+.45)}}
-  hero.g.position.set(P.pos.x,P.y,P.pos.z);hero.g.rotation.y+=angDiff(P.face,hero.g.rotation.y)*Math.min(1,dt*18);
+  if(P.y<3)nav.move(P.pos,.45);hero.g.position.set(P.pos.x,P.y,P.pos.z);hero.g.rotation.y+=angDiff(P.face,hero.g.rotation.y)*Math.min(1,dt*18);
   animate(hero,dt,speed,heroAct(),P.y>0,time);
 
   /* weapon trail and embers */
@@ -861,14 +868,16 @@ function heroAct(){
   return {name:c.name,t,idx:c.idx};
 }
 function updateCaleb(dt){
-  if(gameMode==='campaign'&&(campaign.id===1||campaign.id===2)){caleb.g.visible=false;return;}
+  if(gameMode==='camp'||gameMode==='campaign'&&(campaign.id===1||campaign.id===2)){caleb.g.visible=false;return;}
   caleb.g.visible=true;
   caleb.fight=phase==='battle';const g=caleb.g,t=phase==='battle'?nearest(12):null;caleb.attack=(caleb.attack||0)-dt;caleb.cool=(caleb.cool||2)-dt;
   let tx=P.pos.x+Math.cos(camYaw)*2.6,tz=P.pos.z-Math.sin(camYaw)*2.6,stop=.8;
   if(t){tx=t.h.g.position.x;tz=t.h.g.position.z;stop=2}
+  const goal=nav.open(tx,tz,.5),way=nav.steer(caleb,g.position,goal,dt),direct=way===goal;
+  if(!direct){tx=way.x;tz=way.z;stop=.15}
   const dx=tx-g.position.x,dz=tz-g.position.z,d=Math.hypot(dx,dz);let sp=0;
   if(d>stop&&caleb.attack<=0){const v=Math.min(7.5,d*3)*dt;g.position.x+=dx/d*v;g.position.z+=dz/d*v;sp=Math.min(1,d/3);g.rotation.y=Math.atan2(dx,dz)}
-  else if(t&&caleb.cool<=0){caleb.cool=2.2;caleb.attack=.4;g.rotation.y=Math.atan2(dx,dz);if(!seq)hurtCalebHit(t)}
+  else if(t&&direct&&caleb.cool<=0){caleb.cool=2.2;caleb.attack=.4;g.rotation.y=Math.atan2(dx,dz);if(!seq)hurtCalebHit(t)}
   collide(g.position,.5);
   animate(caleb,dt,sp,caleb.attack>0?{name:'strike',t:1-caleb.attack/.6}:null,false,time+1);
 }
@@ -951,12 +960,14 @@ function followCam(dt){
   const desired=new THREE.Vector3(P.pos.x-Math.sin(camYaw)*Math.cos(camPitch)*dist,1.7+Math.sin(camPitch)*dist+P.y*.55,P.pos.z-Math.cos(camYaw)*Math.cos(camPitch)*dist);
   // Sweep a camera sphere against building footprints and the city wall.
   const delta=desired.clone().sub(target);let fraction=1;
-  for(const h of (gameMode==='campaign'?chapterObstacles:houses)){const x=target.x-h.x,z=target.z-h.z,A=delta.x*delta.x+delta.z*delta.z,B=2*(x*delta.x+z*delta.z),C=x*x+z*z-(h.r+.3)**2,D=B*B-4*A*C;
+  /* pull in before a tent, house or tree comes between the camera and the player */
+  for(let k=1;k<=14;k++){const t=k/14,x=target.x+delta.x*t,z=target.z+delta.z*t,y=target.y+delta.y*t;if(y<2.9&&nav.hits(x,z,.18)){fraction=Math.min(fraction,Math.max(.22,t-.08));break}}
+  for(const h of (gameMode==='campaign'||gameMode==='camp'?chapterObstacles:houses)){const x=target.x-h.x,z=target.z-h.z,A=delta.x*delta.x+delta.z*delta.z,B=2*(x*delta.x+z*delta.z),C=x*x+z*z-(h.r+.3)**2,D=B*B-4*A*C;
     if(A>0&&D>0&&C>0){const t=(-B-Math.sqrt(D))/(2*A);if(t>0&&t<fraction)fraction=Math.max(.18,t-.06)}}
   if(Math.hypot(desired.x,desired.z)<WALL+1&&Math.hypot(target.x,target.z)>WALL+1){/* outside wall: keep camera outside */}
   // The wall is a solid camera blocker except during the collapse.
   const tr=Math.hypot(target.x,target.z),dr=Math.hypot(desired.x,desired.z);
-  if(gameMode!=='campaign'&&!collapsed&&Math.abs(tr-WALL)>1&&((tr<WALL&&dr>WALL-1)||(tr>WALL&&dr<WALL+1))){
+  if(gameMode!=='campaign'&&gameMode!=='camp'&&!collapsed&&Math.abs(tr-WALL)>1&&((tr<WALL&&dr>WALL-1)||(tr>WALL&&dr<WALL+1))){
     for(let i=1;i<=12;i++){const t=i/12,r=Math.hypot(target.x+delta.x*t,target.z+delta.z*t);if(Math.abs(r-WALL)<1.1){fraction=Math.min(fraction,Math.max(.18,t-.1));break}}
   }
   desired.copy(target).addScaledVector(delta,fraction);
@@ -1057,6 +1068,42 @@ const chapters=[
 ];
 /* Chapter-specific procedural sets. No GLB or motion assets required. */
 const chapterRoot=new THREE.Group();scene.add(chapterRoot);
+function startCamp(){
+  aiClear();clearRahab();close();routeClear();clearRescue();director=null;sceneShot=null;missionWait=0;ui.hideSplash();
+  restoreJericho();for(const o of jerichoWorld)o.visible=false;chapterRoot.visible=true;clearChapterSet();
+  gameMode='camp';phase='camp';paused=false;seq=null;fading=null;big();clearEnemies();resetWall(true);procession.visible=false;rahab.g.visible=false;beacon.visible=false;caleb.g.visible=false;
+  obj('The camp at Gilgal');resetPlayer(0,12,Math.PI);hudMode('march');story.enter();navKey='';
+}
+/* ---------- collision world, rebuilt whenever the scene changes ---------- */
+let navKey='';
+function navRebuild(){
+  const set=gameMode==='campaign'||gameMode==='camp';
+  navKey=[gameMode,campaign.id,campaign.stage,collapsed,falling>0,chapterRoot.children.length].join();
+  nav.build(set?[chapterRoot]:jerichoWorld,set?chapterObstacles:jericho.soldiers());
+}
+function navCheck(){const set=gameMode==='campaign'||gameMode==='camp';
+  if([gameMode,campaign.id,campaign.stage,collapsed,falling>0,chapterRoot.children.length].join()!==navKey||(!set&&jericho.soldiers().length!==navSoldiers)){navSoldiers=jericho.soldiers().length;navRebuild()}}
+let navSoldiers=0;
+/* people are solid to each other: whoever is free to give way does */
+function separate(){
+  const all=[];const add=(p,r,w)=>all.push({p,r,w});
+  const dashing=P.act&&['dodge','slide','dash'].includes(P.act.name);
+  if(hero.g.visible&&P.y<1&&!dashing)add(P.pos,.45,.15);
+  if(caleb.g.visible&&gameMode!=='camp')add(caleb.g.position,.45,1);
+  for(const e of enemies)if(!e.dead&&e.state!=='juggle')add(e.h.g.position,e.r,e.boss?.1:.6);
+  for(const a of life.agents)if(!a.inert&&!a.external&&a.h.g.visible&&a.h.g.position.y<.3)add(a.h.g.position,.34,a.posted||a.state==='sit'||a.state==='sleep'||a.held>0?0:1);
+  if(rahab.g.visible)add(rahab.g.position,.35,rescue?1:0);
+  if(rescue)for(const h of rescueFamily)add(h.g.position,.34,1);
+  if(phase==='march'){for(const m of marchers)add(m.h.g.position,.4,.9);add(ark.position,.9,0)}
+  const moved=new Set();
+  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){const a=all[i],b=all[j],dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,min=a.r+b.r,d=Math.hypot(dx,dz);
+    if(d>=min)continue;const wa=a.w,wb=b.w,sum=wa+wb;if(!sum)continue;const k=(min-d)/sum,nx=d>.001?dx/d:1,nz=d>.001?dz/d:0;
+    a.p.x-=nx*k*wa;a.p.z-=nz*k*wa;b.p.x+=nx*k*wb;b.p.z+=nz*k*wb;if(wa)moved.add(a);if(wb)moved.add(b)}
+  for(const a of moved)nav.move(a.p,a.r);
+  if(phase==='march')for(const m of marchers){m.px=m.h.g.position.x-m.bx;m.pz=m.h.g.position.z-m.bz}
+  if(!(gameMode==='campaign'&&campaign.id===4&&(campaign.stage===3||campaign.stage===4)))hero.g.position.set(P.pos.x,P.y,P.pos.z);
+  for(const a of life.agents)if(!a.inert){a.last.x=a.h.g.position.x;a.last.z=a.h.g.position.z}
+}
 let chapterObstacles=[],chapterCast=[],campaign={id:1,stage:0,t:0},chapterSet=0;
 const chapterThemes=[
  null,
@@ -1075,7 +1122,7 @@ const chapterThemes=[
  {name:'Shiloh',kind:'council',ground:0xa7a67b,accent:0x4e6582,sky:.35,cast:['Priest','Elder','Elder'],line:'The tribes gather at Shiloh to receive their portions.',end:'The land is apportioned among the tribes.'},
  {name:'Shechem',kind:'altar',ground:0x9f9c73,accent:0x6b5940,sky:.7,cast:['Elder','Priest','Elder'],line:'The aged Joshua gathers Israel at Shechem.',end:'Joshua calls the people to renew their covenant.'}
 ];
-function restoreJericho(){for(const o of jerichoWorld)o.visible=true;chapterRoot.visible=false;chapterObstacles=[];}
+function restoreJericho(){story?.leave();for(const o of jerichoWorld)o.visible=true;chapterRoot.visible=false;chapterObstacles=[];}
 function clearChapterSet(){while(chapterRoot.children.length){const o=chapterRoot.children[0];chapterRoot.remove(o)}chapterCast=[];chapterObstacles=[];}
 // Rephidim: an open desert ravine, not a walled city. Chapter 1 owns its set.
 function buildRephidim(){
@@ -1098,13 +1145,13 @@ function buildRephidim(){
  for(let i=0;i<3;i++)for(let j=0;j<4-i;j++){mesh(box(.75,.42,.65),pale,rephAltar,-5+j*.7+i*.3,.21+i*.42,-18);}
  // Moses, Aaron and Hur stand together on the approach to the hill.
  const names=['Moses','Aaron','Hur'], tunics=[0xb6a88a,0xe3d6b5,0x876c4e];
- names.forEach((name,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:tunics[i],long:true,sash:red,hair:0xc1b5a4,beard:0x675447,longBeard:i===0});h.g.position.set(-3+i*3,0,-24); h.g.rotation.y=0;root.add(h.g);chapterCast.push(h);});
+ names.forEach((name,i)=>{const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:tunics[i],long:true,sash:red,hair:0xc1b5a4,beard:0x675447,longBeard:i===0});h.g.position.set(-3+i*3,0,-24); h.g.rotation.y=0;root.add(h.g);chapterCast.push(h);});
  // The staff is a separate prop beside Moses, not a magical weapon.
  rephStaff=add(cyl(.055,.065,2.7,8),timber,-3,1.35,-23.8);
  rephSeat=add(new THREE.DodecahedronGeometry(.7,0),rock,0,.35,-24);rephSeat.visible=false;
  // Families and elders make the camp inhabited. Keep the central route clear.
  const people=[[-10,9],[-12,6],[10,7],[12,4],[-10,-8],[10,-10],[-6,-15],[3,-15]];
- people.forEach(([x,z],i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x996b4b,tunic:[0xa17c55,0xc4aa79,0x847052][i%3],sash:0x79513a,hair:0x514438,beard:i%2?0x514438:null});h.g.position.set(x,0,z);h.g.rotation.y=Math.atan2(-x,-24-z);root.add(h.g);chapterCast.push(h);});
+ people.forEach(([x,z],i)=>{const h=human({variant:'elder',lod:true,skin:0x996b4b,tunic:[0xa17c55,0xc4aa79,0x847052][i%3],sash:0x79513a,hair:0x514438,beard:i%2?0x514438:null});h.g.position.set(x,0,z);h.g.rotation.y=Math.atan2(-x,-24-z);root.add(h.g);chapterCast.push(h);});
 }
 // Chapter 2: the Negev, Eshcol vineyards and Kadesh assembly.
 let eshFruit=null,eshReport=null,eshCarry=null,eshGuards=[],eshPatrolClock=0,eshSeen=0,eshCollected=false;
@@ -1137,7 +1184,7 @@ function buildEshcol(){
  // Kadesh assembly: canvas shelters, council and a clear approach.
  for(const x of [-7,7]){b(4,.12,4,wood,x,.06,21);let m=add(new THREE.CylinderGeometry(0,3,2.7,4),0xc5ae80,x,1.4,21);m.rotation.y=Math.PI/4;b(1.1,1.6,.12,wood,x,.8,23);chapterObstacles.push({x,z:21,r:2.4});}
  const cast=[['Moses',-3,16,0xbdb09b],['Aaron',0,16,0xd9c7a2],['Caleb',3,12,0x9b724b],['Scout',-4,-12,0x85724f],['Scout',4,-12,0x746447]];
- for(const [name,x,z,c] of cast){const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:c,long:true,sash:0x66518a,hair:name==='Moses'?0xc1b5a4:0x302016,beard:0x675447,longBeard:name==='Moses'});h.g.position.set(x,0,z);h.g.rotation.y=Math.PI;root.add(h.g);chapterCast.push(h);}
+ for(const [name,x,z,c] of cast){const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:c,long:true,sash:0x66518a,hair:name==='Moses'?0xc1b5a4:0x302016,beard:0x675447,longBeard:name==='Moses'});h.g.position.set(x,0,z);h.g.rotation.y=Math.PI;root.add(h.g);chapterCast.push(h);}
  // Two scouts carry a single large cluster on a pole.
  eshFruit=new THREE.Group();root.add(eshFruit);eshFruit.position.set(0,0,-15);mesh(cyl(.09,.09,4,8),wood,eshFruit,0,1.8,0).rotation.z=Math.PI/2;
  for(let i=0;i<24;i++){let row=Math.floor(i/5),col=i%5;mesh(new THREE.IcosahedronGeometry(.24,1),grape,eshFruit,(col-2)*(.32-row*.035),1.55-row*.24,0);}
@@ -1157,8 +1204,8 @@ function buildMoab(){
  for(const x of [-4,4])for(const z of [-20,-14])b(.18,3,.18,wood,x,1.5,z);
  b(9,.18,7,cloth,0,3,-17);b(7,.15,4,stone,0,.08,-17);
  const cast=[['Moses',-2,-17,0xd1c3a4],['Elder',2,-16,0x99815f],['Caleb',-5,-14,0x9a7955]];
- for(const [name,x,z,c] of cast){const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:c,long:true,sash:cloth,hair:name==='Moses'?0xc1b5a4:0x594333,beard:0x8a7967,longBeard:name==='Moses'});h.g.position.set(x,0,z);root.add(h.g);chapterCast.push(h);}
- for(let i=0;i<8;i++){const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x986a49,tunic:i%2?0x9e845f:0xc2a579,hair:0x594333,beard:0x594333});h.g.position.set((i%2?1:-1)*(6+Math.floor(i/2)*1.3),0,-12+Math.floor(i/2)*2);root.add(h.g);chapterCast.push(h);}
+ for(const [name,x,z,c] of cast){const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:c,long:true,sash:cloth,hair:name==='Moses'?0xc1b5a4:0x594333,beard:0x8a7967,longBeard:name==='Moses'});h.g.position.set(x,0,z);root.add(h.g);chapterCast.push(h);}
+ for(let i=0;i<8;i++){const h=human({variant:'elder',lod:true,skin:0x986a49,tunic:i%2?0x9e845f:0xc2a579,hair:0x594333,beard:0x594333});h.g.position.set((i%2?1:-1)*(6+Math.floor(i/2)*1.3),0,-12+Math.floor(i/2)*2);root.add(h.g);chapterCast.push(h);}
  // A stone lookout marks the view toward the Jordan.
  for(let i=0;i<5;i++)add(new THREE.DodecahedronGeometry(.65,0),stone,-22+i*.5,.3,-5);
 }
@@ -1222,7 +1269,7 @@ function buildAi(){
  for(let i=0;i<5;i++){let x=-10+i*5,z=22;let m=add(new THREE.CylinderGeometry(0,2.3,2.3,4),0xbca17b,x,1.15,z);m.rotation.y=Math.PI/4;}
  aiSet=new THREE.Group();root.add(aiSet);
  for(let i=0;i<6;i++){let x=-10+(i%3)*2,z=-12-Math.floor(i/3)*2;let m=mesh(new THREE.DodecahedronGeometry(1.2,1),stone,aiSet,x,.5,z);m.scale.y=.6;}
- chapterCast=['Joshua','Caleb','Elder'].map((name,i)=>{let h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0x84613f,0x795132,0x746650][i],long:true,sash:0x80462e,hair:0x544333,beard:0x675447});root.add(h.g);h.g.position.set(-3+i*3,0,17);return h;});
+ chapterCast=['Joshua','Caleb','Elder'].map((name,i)=>{let h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:[0x84613f,0x795132,0x746650][i],long:true,sash:0x80462e,hair:0x544333,beard:0x675447});root.add(h.g);h.g.position.set(-3+i*3,0,17);return h;});
 }
 // Ebal and Gerizim: a valley assembly, uncut-stone altar and inscribed stones.
 let ebal=null,ebalCount=0,ebalPlaced=0,ebalCarry=null;
@@ -1265,7 +1312,7 @@ function buildEbal(){
  const people=group();for(let i=0;i<18;i++){const side=i<9?-1:1,j=i%9;const h=human({variant:'elder',lod:true,skin:0x9d6b49,tunic:i%2?0xb2a184:0x78868b,long:true,sash:0x675744,beard:0x594536});h.g.position.set(side*(7+j%3*2),0,-2-Math.floor(j/3)*3);h.g.rotation.y=side<0?1.3:-1.3;people.add(h.g);}
  const scroll=group();scroll.position.set(0,1.3,-8);mesh(box(1.1,.08,.65),0xe2cda1,scroll);for(const x of [-.55,.55])mesh(cyl(.08,.08,.8,8),0x785139,scroll,x,0,0);
  ebal={altar,stones,marks,fire,ark,people,scroll};
- const cast=['Priest','Elder','Elder'];cast.forEach((name,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:i?0x8d806b:0xe2d6b9,long:true,sash:0x536c79,beard:0x675447});h.g.position.set(-3+i*3,0,-10);r.add(h.g);chapterCast.push(h);});
+ const cast=['Priest','Elder','Elder'];cast.forEach((name,i)=>{const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:i?0x8d806b:0xe2d6b9,long:true,sash:0x536c79,beard:0x675447});h.g.position.set(-3+i*3,0,-10);r.add(h.g);chapterCast.push(h);});
 }
 // A stage was inserted at index 2; these actions use the original numbering.
 const preSplice=n=>n<2?n:n===2?1.5:n-1;
@@ -1390,7 +1437,7 @@ function buildChapterSet(id){
  if(id===14){for(let i=0;i<8;i++)lamp(-17+i*5,-23);}
  // Named cast use the existing procedural human rig, not static models.
  const palette={Moses:0xb6a88a,Aaron:0xe3d6b5,Hur:0x876c4e,Caleb:0x795132,Rahab:0x823e63,Scout:0x786a4e,Priest:0xe5dcc8,Elder:0x746650,Gibeonite:0x78604c};
- t.cast.forEach((name,i)=>{const h=human({variant:name==='Rahab'?'woman':'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:palette[name]||light,long:true,sash:t.accent,hair:name==='Moses'||name==='Elder'?0xc1b5a4:0x302016,beard:name==='Rahab'?null:0x675447,longBeard:name==='Moses',spear:name==='Scout'});h.g.position.set(-4+i*4,0,10);h.g.rotation.y=Math.PI;root.add(h.g);chapterCast.push(h);});
+ t.cast.forEach((name,i)=>{const h=human({who:name,variant:name==='Rahab'?'woman':'elder',lod:true,skin:0x9d6b49,tunic:palette[name]||light,long:true,sash:t.accent,hair:name==='Moses'||name==='Elder'?0xc1b5a4:0x302016,beard:name==='Rahab'?null:0x675447,longBeard:name==='Moses',spear:name==='Scout'});h.g.position.set(-4+i*4,0,10);h.g.rotation.y=Math.PI;root.add(h.g);chapterCast.push(h);});
 }
 function unlockChapter(n){const old=Number(store.get('joshua.unlock'))||1;store.set('joshua.unlock',Math.max(old,n));}
 function campaignSave(){save={version:4,phase:'campaign',chapter:campaign.id,stage:campaign.stage,stats:{...stats},power:Math.round(P.cg),savedAt:new Date().toISOString()};store.set('joshua.save',save)}
@@ -1482,11 +1529,13 @@ function routeBegin(m){
  routeFx=new THREE.Mesh(new THREE.RingGeometry(.75,1,40),new THREE.MeshBasicMaterial({color:plan.theme,transparent:true,opacity:.85,side:THREE.DoubleSide}));
  routeFx.rotation.x=-Math.PI/2;scene.add(routeFx);routeMark(m);
 }
-function routeMark(m){const [x,z]=routePoints[routeStep];beacon.position.set(x,7,z);beacon.visible=true;routeFx.position.set(x,.18,z);obj(m[1]+' · '+(m[0]==='talk'?'Gather at the council':'Follow the route')+' ('+(routeStep+1)+'/'+routePoints.length+')');}
+function routeMark(m){let [x,z]=routePoints[routeStep];
+ /* a marker set inside an altar, a stone ring or a tent moves to the nearest floor you can walk to */
+ if(P.y<1){navCheck();const q=nav.nearestReach(P.pos,{x,z});if(q.off>.6){x=q.x;z=q.z;routePoints=routePoints.slice();routePoints[routeStep]=[x,z]}}beacon.position.set(x,7,z);beacon.visible=true;routeFx.position.set(x,.18,z);obj(m[1]+' · '+(m[0]==='talk'?'Gather at the council':'Follow the route')+' ('+(routeStep+1)+'/'+routePoints.length+')');}
 function eshStartPatrol(){
  // Guards are non-combat scouts of the land. Detection returns the player to cover.
  const defs=[[-5,-8,0], [5,-15,1.8],[-4,-22,3.5]];
- for(const [x,z,phase] of defs){const h=human({variant:'soldier',lod:cfg.quality!=='high',skin:0x946341,tunic:0x866246,armor:0x625749,helmet:0x716653,spear:true,hair:0x34251c});scene.add(h.g);h.g.position.set(x,0,z);eshGuards.push({h,x,z,phase});}
+ for(const [x,z,phase] of defs){const h=human({variant:'soldier',lod:true,skin:0x946341,tunic:0x866246,armor:0x625749,helmet:0x716653,spear:true,hair:0x34251c});scene.add(h.g);h.g.position.set(x,0,z);eshGuards.push({h,x,z,phase});}
 }
 function eshCarryStart(){
  if(eshCollected)return;eshCollected=true;
@@ -1512,7 +1561,7 @@ function eshPatrolTick(dt){
 }
 function rahabPatrolStart(){
  clearRahab();for(const [x,z,phase] of [[-3,5,0],[4,-2,2],[-2,-9,4]]){
- const h=human({variant:'soldier',lod:cfg.quality!=='high',skin:0x946341,tunic:0x783b38,armor:0x746451,helmet:0x786e5b,spear:true,hair:0x302016});scene.add(h.g);rahabGuards.push({h,x,z,phase});}
+ const h=human({variant:'soldier',lod:true,skin:0x946341,tunic:0x783b38,armor:0x746451,helmet:0x786e5b,spear:true,hair:0x302016});scene.add(h.g);rahabGuards.push({h,x,z,phase});}
 }
 function rahabPatrolTick(dt){
  rahabClock+=dt;let seen=false;
@@ -1565,7 +1614,7 @@ function aiClear(){
 function aiSetup(stage){
  aiClear();if(campaign.id!==7)return;
  aiFX=new THREE.Group();scene.add(aiFX);
- const add=(x,z,side)=>{const h=human({variant:'soldier',lod:cfg.quality!=='high',skin:0x986447,tunic:side?0x85633c:0x8b3d35,armor:0x645b4e,helmet:0x716653,spear:true,hair:0x35271c});scene.add(h.g);h.g.position.set(x,0,z);aiActors.push({h,x,z,side});};
+ const add=(x,z,side)=>{const h=human({variant:'soldier',lod:true,skin:0x986447,tunic:side?0x85633c:0x8b3d35,armor:0x645b4e,helmet:0x716653,spear:true,hair:0x35271c});scene.add(h.g);h.g.position.set(x,0,z);aiActors.push({h,x,z,side});};
  if(stage===4||stage===5||stage===6||stage===7){
   for(let i=0;i<6;i++)add(-11+(i%3)*1.6,-13-Math.floor(i/3)*1.5,true);
   if(stage===5||stage===6)for(let i=0;i<5;i++)add(-4+i*2,-24,false);
@@ -1605,7 +1654,7 @@ function routeTick(dt,m){
  if(campaign.id===4&&campaign.stage===2){rahabPatrolTick(dt);}
  if(campaign.id===2&&campaign.stage===2)eshPatrolTick(dt);
  if(campaign.id===2&&campaign.stage===4&&routeStep===1&&!eshCollected)eshCarryStart();
- if(campaign.id===2&&campaign.stage===5&&eshCarry){const p=P.pos;const h=chapterCast[2];if(h){h.g.position.set(p.x+2,0,p.z);h.g.rotation.y=P.face;animate(h,dt,.55,null,false,time);}}
+ if(campaign.id===2&&campaign.stage===5&&eshCarry){const p=P.pos;const h=chapterCast[2];if(h){h.g.position.set(p.x+2,0,p.z);h.g.rotation.y=P.face;animate(h,dt,.55,null,false,time);h.hold=time+.2;}}
 
  if(!routePoints.length)return false;
  if(campaign.id===5&&campaign.stage===5){const [x,z]=routePoints[routeStep];if(Math.hypot(P.pos.x-x,P.pos.z-z)<2.7){routeHold+=dt;if(routeHold>=1.2){routeHold=0;routeStep++;jordanStoneCount=routeStep;if(jordan&&jordan.stones.children[routeStep-1])jordan.stones.children[routeStep-1].visible=false;if(!jordanCarry){jordanCarry=new THREE.Group();hero.g.add(jordanCarry);jordanCarry.position.set(0,1.15,.3);mesh(new THREE.DodecahedronGeometry(.35,0),0x927b58,jordanCarry,0,0,0);}cap('Stone '+routeStep+'/12 collected for the memorial.',2);if(routeStep>=routePoints.length){routeClear();advanceMission();return true;}routeMark(m);}}else routeHold=0;return false;}
@@ -1782,7 +1831,7 @@ function startChapter(id,stage=0){
   if(id===10&&!stage)ui.splash('gibeon','',4.5);else ui.hideSplash();
  aiClear();
  clearRahab();
- close();routeClear();director=null;sceneShot=null;missionWait=0;if(id===6){close();startOpening();return}if(!chapterThemes[id])return mainMenu();
+ story.leave();close();routeClear();director=null;sceneShot=null;missionWait=0;if(id===6){close();startOpening();return}if(!chapterThemes[id])return mainMenu();
  buildChapterSet(id);GFX.dress(chapterRoot,id);campaign={id,stage:Math.max(0,Math.min((missions[id]||[]).length-1,Number(stage)||0)),t:0};
  gameMode='campaign';caleb.g.visible=id!==1;phase='battle';seq=null;fading=null;paused=false;big();clearEnemies();procession.visible=false;rahab.g.visible=false;setSky(chapterThemes[id].sky);
  stats={time:0,taken:0,combo:0,kills:0,falls:0};P.cg=0;resetPlayer(0,25,Math.PI);caleb.g.position.set(3,0,25);hudMode('battle');
@@ -2055,7 +2104,7 @@ function advanceMission(){
  if(campaign.stage+1>=missions[campaign.id].length){finishChapter();return;}
  campaign.stage++;beginMission();
 }
-function finishChapter(){aiClear();const id=campaign.id,c=chapters[id-1];unlockChapter(id+1);save=id<14?{version:4,phase:'campaign',chapter:id+1,stage:0,stats:{...stats}}:{version:4,phase:'done',chapter:id};store.set('joshua.save',save);phase='done';hudMode('none');obj('');menu('<h2>Chapter '+id+' complete</h2><p>'+c[6]+'</p><p>'+c[1]+'</p>'+(id===14?'<p><b>Epilogue · Joshua 24:29–33</b></p><p>Joshua was buried at Timnath-serah. The bones of Joseph were buried at Shechem, and Eleazar was buried in the hill country of Ephraim. Israel served the Lord during the days of Joshua and the elders.</p>':''),[[id<14?'Next chapter':'Chapter select',()=>id<14?startChapter(id+1):chapterSelect()],['Chapter select',chapterSelect],['Main menu',mainMenu]]);}
+function finishChapter(){aiClear();const id=campaign.id,c=chapters[id-1];unlockChapter(id+1);story.chapterDone(id);save=id<14?{version:4,phase:'campaign',chapter:id+1,stage:0,stats:{...stats}}:{version:4,phase:'done',chapter:id};store.set('joshua.save',save);phase='done';hudMode('none');obj('');menu('<h2>Chapter '+id+' complete</h2><p>'+c[6]+'</p><p>'+c[1]+'</p>'+(id===14?'<p><b>Epilogue · Joshua 24:29–33</b></p><p>Joshua was buried at Timnath-serah. The bones of Joseph were buried at Shechem, and Eleazar was buried in the hill country of Ephraim. Israel served the Lord during the days of Joshua and the elders.</p>':''),[[id<14?'Next chapter':'Chapter select',()=>id<14?startChapter(id+1):chapterSelect()],['Visit the camp at Gilgal',startCamp],['Chapter select',chapterSelect],['Main menu',mainMenu]]);}
 function updateCampaign(dt){
  stats.time+=dt;
  if(campaign.id===7)aiTick(dt);
@@ -2066,9 +2115,7 @@ function updateCampaign(dt){
    if(raised){P.st=Math.min(100,P.st+dt*2);P.cg=Math.min(100,P.cg+dt*.6);}
  }
  for(const e of [...enemies])updateEnemy(e,dt);if(P.hp<=0)return;
-   life.update(dt,time,chapterCast,campaign.id+':'+campaign.stage,!!sceneShot||!!seq||enemies.length>0,
-    i=>rephScene()&&campaign.stage>=4&&campaign.stage<=5&&i<3?{name:(i===0&&campaign.stage===4&&rephSupport%18>=11&&rephWave<2)?'guard':'raise',t:1}:null);
-  for(const h of chapterCast){collide(h.g.position,.4);const p=h.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);if(d<.9&&d>.01&&P.y<1){P.pos.x=p.x+dx/d*.9;P.pos.z=p.z+dz/d*.9}}
+ if(rephScene()&&campaign.stage>=4&&campaign.stage<=5)for(let i=0;i<Math.min(3,chapterCast.length);i++){const a=life.agents.find(o=>o.h===chapterCast[i]);if(a)a.scripted={name:(i===0&&campaign.stage===4&&rephSupport%18>=11&&rephWave<2)?'guard':'raise',t:1};}
  if(director&&(director[0]==='walk'||director[0]==='talk'||director[0]==='water')&&(beacon.visible||(campaign.id===11&&southFight===1)||(campaign.id===12&&northPhase===1))){if(routeTick(dt,director))return;}
  if(director&&(director[0]==='fight'||director[0]==='boss')&&!enemies.some(e=>!e.dead)){
   if(rephScene()&&campaign.stage===4&&rephWave<2){rephWave++;clearEnemies();for(let i=0;i<3+rephWave;i++){const a=i*TAU/(3+rephWave);spawn(P.pos.x+Math.sin(a)*10,P.pos.z+Math.cos(a)*10,false);}obj('Battle of Rephidim · Wave '+(rephWave+1)+'/3');cap('Amalekite reinforcements · Wave '+(rephWave+1)+'/3',3);return;}
@@ -2083,7 +2130,6 @@ function updateCampaign(dt){
 }
 /* ---------- menus ---------- */
 function menu(html,buttons){
-  life?.hide();
   paused=true;clearFaces();const el=$('panel');el.innerHTML=html;
   for(const [label,fn] of buttons){const b=document.createElement('button');b.className='m';b.textContent=label;b.onclick=()=>{audioInit();fn()};el.append(b)}
   $('menu').classList.remove('hide');
@@ -2098,14 +2144,14 @@ function mainMenu(){
   resetPlayer(0,44,Math.PI);caleb.g.position.set(5,0,49);dressJericho();
   const can=save&&save.phase!=='done';
   const where=can?(save.phase==='campaign'?'Chapter '+save.chapter:save.phase==='march'?'Day '+save.day:save.phase==='boss'?'Captain':'City battle'):'';
-  menu('<p>JOSHUA · THE PROMISED LAND</p><h1>The Promised Land</h1><p>Campaign build · Rephidim and Jericho. Double-tap the world for fullscreen. Landscape recommended.</p>',
-    [...(can?[['Continue: '+where,resume]]:[]),['New game',()=>{close();startChapter(1)}],['Chapter select',chapterSelect],['Training grounds',()=>{close();startTraining()}],['Battle arena',()=>{close();startArena()}],['Settings',()=>settings(mainMenu)],['Controls',()=>help(mainMenu)],['Scripture and notes',archive]]);
+  menu('<p>JOSHUA · THE PROMISED LAND</p><h1>The Promised Land</h1><p>Campaign build · Rephidim and Jericho. Landscape recommended.</p>',
+    [...(can?[['Continue: '+where,resume]]:[]),['New game',()=>{close();startChapter(1)}],['Chapter select',chapterSelect],['The camp at Gilgal',startCamp],['Journal',()=>story.journal(mainMenu)],['Training grounds',()=>{close();startTraining()}],['Battle arena',()=>{close();startArena()}],['Settings',()=>settings(mainMenu)],['Controls',()=>help(mainMenu)],['Scripture and notes',archive]]);
 }
 function pause(){
   if(['menu','done','dead'].includes(phase))return;
   if(!$('menu').classList.contains('hide')){close();return}
   keys.clear();input.x=input.z=0;
-  menu('<h2>Paused</h2><p>Progress saves at each march day, the city battle and the captain. The rescue restarts from the city battle if interrupted.</p>',[['Resume',close],['Settings',()=>settings(()=>{paused=false;pause()})],['Controls',()=>help(()=>{close();pause()})],['Main menu',mainMenu]]);
+  menu('<h2>Paused</h2><p>Progress saves at each march day, the city battle and the captain. The rescue restarts from the city battle if interrupted.</p>',[['Resume',close],['Journal',()=>story.journal(()=>{paused=false;pause()})],['Settings',()=>settings(()=>{paused=false;pause()})],['Controls',()=>help(()=>{close();pause()})],['Main menu',mainMenu]]);
 }
 $('pauseB').onclick=()=>pause();
 async function toggleFullscreen(){
@@ -2121,8 +2167,7 @@ cv.style.touchAction='none';
 addEventListener('blur',()=>{input.x=input.z=0;input.guard=false;keys.clear()});
 let tapTime=0,tapX=0,tapY=0;
 cv.addEventListener('pointerup',e=>{
- if(e.pointerType==='mouse'&&e.button!==0)return;
- if(cfg.dblTap===false)return;
+ if(!cfg.dbltap||(e.pointerType==='mouse'&&e.button!==0))return;
  const now=performance.now();
  if(now-tapTime<350&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<35){tapTime=0;toggleFullscreen()}
  else{tapTime=now;tapX=e.clientX;tapY=e.clientY}
@@ -2134,17 +2179,17 @@ function settings(back){
   <label>Graphics<select id="s_quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
   <label>Battery saver (30 FPS)<input id="s_battery" type="checkbox"></label>
   <label>Dynamic resolution<input id="s_dynres" type="checkbox"></label>
-  <label>Double-tap to release screen<input id="s_dblTap" type="checkbox"></label>
   <label>Aim assist<input id="s_assist" type="checkbox"></label>
   <label>Sound<input id="s_sound" type="checkbox"></label>
+  <label>Double-tap for fullscreen / release<input id="s_dbltap" type="checkbox"></label>
   <label>Button size<input id="s_size" type="range" min="0.7" max="1.35" step="0.05"></label>
   <label>Button opacity<input id="s_opacity" type="range" min="0.3" max="1" step="0.05"></label>
   <label>Camera sensitivity<input id="s_sens" type="range" min="0.4" max="2" step="0.1"></label>`,[['Done',back]]);
-  for(const k of['quality','battery','dynres','assist','sound','dblTap','size','opacity','sens']){const el=$('s_'+k),chk=el.type==='checkbox';
+  for(const k of['quality','battery','dynres','assist','sound','dbltap','size','opacity','sens']){const el=$('s_'+k),chk=el.type==='checkbox';
     if(chk)el.checked=cfg[k];else el.value=cfg[k];
     el.oninput=()=>{cfg[k]=chk?el.checked:el.type==='range'?+el.value:el.value;if(k==='dynres')resScale=1;applyCfg()}}
 }
-function help(back){menu(`<h2>Controls</h2><p><b>Touch:</b> left thumb moves; drag the right side to turn the camera. Buttons: <b>□</b> strike, <b>△</b> heavy, <b>○</b> dodge, <b>×</b> jump. Tap repeatedly for combos. Hold □ for the sword skill, △ for the ultimate, ○ to lock on, × for resolve. Hold L1 to guard.</p>
+function help(back){menu(`<h2>Controls</h2><p><b>Touch:</b> left thumb moves; drag the right side to turn the camera. □ strike, △ heavy, ○ dodge, × jump. Tap repeatedly for combos. Hold □ for sword, △ for ultimate, ○ to lock on, × for resolve. Hold L1 to guard. When a Talk button appears, tap it or press F.</p>
 <p><b>Chords:</b> hold △ and tap □ for courage, ○ for Caleb, or × for resolve. Tap □ twice then △ to launch; □ in air, △ to slam. Holds trigger after 0.45 seconds. Power and cooldowns apply.</p>
 <p><b>Combos:</b> Strike ×5. After the 2nd or 3rd Strike, press Heavy to launch, then Strike for an air combo and Heavy to slam. After the 1st or 4th, Heavy is a kick.</p>
 <p><b>Heavy:</b> hold to charge. <b>Sprint</b> + Strike is a dash thrust, sprint + Dodge is a slide.</p>
@@ -2160,33 +2205,26 @@ function archive(){menu(`<h2>Scripture and notes</h2><p>Chapter 1: Exodus 17:1�
 
 /* ---------- loop ---------- */
 let prev=performance.now(),acc=0,fN=0,fT=0;
-let folk=null;
-function jerichoLife(dt){
-  const story=gameMode==='story',show=story&&['march','done','collapse','opening'].includes(phase);
-  if(story&&!folk)folk=[['Adah',-6,45.5,'woman'],['Eli',6,45.5],['Nahum',-10,47],['Tirzah',10,47,'woman'],['Oren',-3,49],['Dinah',4,49.5,'woman']].map(([n,x,z,v],i)=>{
-    const h=human({variant:v||'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0xa17c55,0x78868b,0xc4aa79][i%3],long:true,sash:0x79513a,hair:0x514438,beard:v?null:0x514438});
-    h.npcName=n;h.g.position.set(x,0,z);scene.add(h.g);return h});
-  for(const h of folk||[])h.g.visible=show;
-  if(!story)return;
-  life.update(dt,time,show?folk:[],'6:'+phase+':'+(march?.day||0),phase!=='march'&&phase!=='done',i=>phase==='done'&&i%2?{name:'raise',t:1}:null,[0,45]);
-  for(const h of show?folk:[]){const p=h.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);if(d<.9&&d>.01){P.pos.x=p.x+dx/d*.9;P.pos.z=p.z+dz/d*.9}}
-}
 function step(dt){
   time+=dt;
   if(!paused){
     if(slow>0)slow-=dt;hitStop-=dt;const gdt=hitStop>0?dt*.08:slow>0?dt*.3:dt;
-    pad(dt);
+    navCheck();pad(dt);
     if(fading){fading.t+=dt;if(!fading.did&&fading.t>.6){fading.did=true;fading.fn()}if(fading&&fading.t>1.2)fading=null}
     if(sceneShot&&gameMode==='campaign'&&phase==='battle')sceneTick(dt);
     else if(seq)seq.run(dt);
+    else if(phase==='camp'){updatePlayer(gdt);followCam(dt)}
     else if(phase==='march'){updatePlayer(gdt);updateCaleb(gdt);updateMarch(gdt);followCam(dt)}
     else if(phase==='battle'||phase==='dead'||phase==='done'){updatePlayer(gdt);updateCaleb(gdt);if(phase==='battle')updateBattle(gdt);else for(const e of enemies)updateEnemy(e,gdt);followCam(dt)}
-    animate(rahab,gdt,0,null,false,time);
-    jerichoLife(gdt);
+    if(!rescue){const k=(time*.17)%4;animate(rahab,gdt,0,k<1?{name:'look',t:time}:k>3?{name:'pray',t:time}:null,false,time);}
+    separate();story.update(gdt,time);
     updateWall(gdt);jericho.update(gdt,{battle:collapsed&&gameMode!=='campaign'&&(phase==='battle'||phase==='dead'||phase==='done'),quality:cfg.quality});ui.update(dt);updateFx(gdt);GFX.animateScenery(time);music(dt);
-  }else if(phase==='menu'){const a=.35+Math.sin(time*.15)*.3,wide=cam.aspect>1,p=hero.g.position,dist=wide?3.3:4.6,fx=Math.sin(P.face+a),fz=Math.cos(P.face+a),side=wide?-1.75:0;
+  }
+  if(paused){story.idle(true);life.hideBubbles()}else life.showBubbles();
+  if(paused&&phase==='menu'){const a=.35+Math.sin(time*.15)*.3,wide=cam.aspect>1,p=hero.g.position,dist=wide?3.3:4.6,fx=Math.sin(P.face+a),fz=Math.cos(P.face+a),side=wide?-1.75:0;
     view(p.x+fx*dist-fz*side,1.45,p.z+fz*dist+fx*side,p.x-fz*side,1.1,p.z+fx*side);animate(hero,dt,0,null,false,time);animate(caleb,dt,0,null,false,time);heroTrail.update(dt,false,0)}
-  sun.target.position.copy(look);sky.position.copy(cam.position);
+  /* the shadow map travels with the camera's subject, keeping the sun at the same angle */
+  sun.position.copy(sunDir).add(look);sun.target.position.copy(look);sky.position.copy(cam.position);
   if(shake>0){shake=Math.max(0,shake-dt*.8);cam.position.x+=(R()-.5)*shake;cam.position.y+=(R()-.5)*shake}
   flashV=Math.max(0,flashV-dt*2);
   const f=fading?1-Math.abs(fading.t-.6)/.6:0;
@@ -2215,9 +2253,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('menu').
 
 // The chapter scripts below are classic scripts: give them live access to what they use.
 Object.defineProperties(window,{preSplice:{configurable:true,get:()=>preSplice},P:{configurable:true,get:()=>P},TAU:{configurable:true,get:()=>TAU},THREE:{configurable:true,get:()=>THREE},advanceMission:{configurable:true,get:()=>advanceMission},animate:{configurable:true,get:()=>animate},box:{configurable:true,get:()=>box},campaign:{configurable:true,get:()=>campaign,set:v=>{campaign=v}},chapterCast:{configurable:true,get:()=>chapterCast,set:v=>{chapterCast=v}},chapterObstacles:{configurable:true,get:()=>chapterObstacles,set:v=>{chapterObstacles=v}},chapterRoot:{configurable:true,get:()=>chapterRoot},clamp:{configurable:true,get:()=>clamp},cyl:{configurable:true,get:()=>cyl},far:{configurable:true,get:()=>far},ground:{configurable:true,get:()=>ground},hero:{configurable:true,get:()=>hero},human:{configurable:true,get:()=>human},mesh:{configurable:true,get:()=>mesh},obj:{configurable:true,get:()=>obj},palms:{configurable:true,get:()=>palms},routeClear:{configurable:true,get:()=>routeClear},routeHold:{configurable:true,get:()=>routeHold,set:v=>{routeHold=v}},routeMark:{configurable:true,get:()=>routeMark},routePoints:{configurable:true,get:()=>routePoints,set:v=>{routePoints=v}},routeStep:{configurable:true,get:()=>routeStep,set:v=>{routeStep=v}},time:{configurable:true,get:()=>time,set:v=>{time=v}},view:{configurable:true,get:()=>view}});
-life=createLife({THREE,scene,P,animate,menu,close,paused:()=>paused,obstacles:()=>gameMode==='campaign'?chapterObstacles:houses,chapter:()=>gameMode==='story'?6:campaign.id,done:()=>(Number(store.get('joshua.unlock'))||1)-1});
+story=createStory({life,nav,scene,store,menu,cap,input,P,enemies,chapterRoot,
+  mode:()=>gameMode,phase:()=>phase,campaign:()=>campaign,cast:()=>chapterCast,castNames:id=>chapterThemes[id]?.cast||[],
+  cinematic:()=>!!(seq||sceneShot),paused:()=>paused,rebuild:navRebuild,sound:()=>horn(.5),
+  light(top,hor,sunHex,power,amb){skyU.top.value.set(top);skyU.hor.value.set(hor);scene.fog.color.set(hor);scene.fog.near=55;scene.fog.far=260;
+    sun.color.set(sunHex);sun.intensity=power;sunDir.set(24,34,20);hemi.color.set(0xb4d0ff);hemi.groundColor.set(0xb88558);hemi.intensity=amb}});
 applyCfg();mainMenu();requestAnimationFrame(frame);
-window.__game={renderer,hero,cam,view,draw,releaseHeavy,heroTrail,P,enemies,get phase(){return phase},get wave(){return wave},get boss(){return boss},get march(){return march},startMarch,startBattle,startBoss,startCollapse,press,input,step,hurtEnemy,get seq(){return seq},cfg};
+window.__game={renderer,hero,cam,view,draw,releaseHeavy,heroTrail,P,enemies,get phase(){return phase},get wave(){return wave},get boss(){return boss},get march(){return march},startMarch,startBattle,startBoss,startCollapse,startCamp,startChapter,startTraining,startArena,mainMenu,pause,close,nav,life,navCheck,story,get chapter(){return campaign},get cast(){return chapterCast},get mode(){return gameMode},get yaw(){return camYaw},get director(){return director},get shot(){return sceneShot},get beacon(){return beacon},get routes(){return routePoints},get routeStep(){return routeStep},advanceMission,get chapterRoot(){return chapterRoot},missions,press,input,step,hurtEnemy,get seq(){return seq},cfg};
 
 // Joshua 3–5: a dedicated river crossing, not the generic river template.
 let jordan=null;
@@ -2243,13 +2285,13 @@ function buildJordan(){
  const memorial=new THREE.Group();root.add(memorial);memorial.position.set(7,0,-22);
  for(let i=0;i<12;i++){const a=i*Math.PI*2/12;mesh(new THREE.DodecahedronGeometry(.65,0),clay,memorial,Math.sin(a)*2,.48,Math.cos(a)*2);}
  const ripples=[];for(let i=0;i<14;i++){const m=add(new THREE.RingGeometry(.4,.47,16),0x9acbd0,-42+i*6,.12,(i%2?5:-5));m.rotation.x=-Math.PI/2;ripples.push(m);}
- const cast=[];for(const [i,name] of ['Priest','Priest','Priest','Priest','Caleb','Elder'].entries()){const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:i<4?0xe5dcc8:0x857050,long:true,sash:0x486f8b,hair:0x544438,beard:0x665346});root.add(h.g);cast.push(h);}
+ const cast=[];for(const [i,name] of ['Priest','Priest','Priest','Priest','Caleb','Elder'].entries()){const h=human({variant:'elder',lod:true,skin:0x9d6b49,tunic:i<4?0xe5dcc8:0x857050,long:true,sash:0x486f8b,hair:0x544438,beard:0x665346});root.add(h.g);cast.push(h);}
  const stones=new THREE.Group();root.add(stones);stones.visible=false;
  const stonePath=[[-4,-5],[-2,-5],[0,-5],[2,-5],[4,-5],[4,-2],[2,-2],[0,-2],[-2,-2],[-4,-2],[-4,1],[-2,1]];
  for(const [x,z] of stonePath)mesh(new THREE.DodecahedronGeometry(.55,0),clay,stones,x,.35,z);
  const crowd=new THREE.Group();root.add(crowd);crowd.visible=false;
  for(let i=0;i<18;i++){
-  const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0xb59a70,0x8a7859,0xd3c4a0,0x807452][i%4],long:true,hair:0x493b30});
+  const h=human({variant:'elder',lod:true,skin:0x9d6b49,tunic:[0xb59a70,0x8a7859,0xd3c4a0,0x807452][i%4],long:true,hair:0x493b30});
   crowd.add(h.g);h.g.userData.jordanHuman=h;
  }
  const feast=new THREE.Group();root.add(feast);feast.position.set(11,0,-22);feast.visible=false;
@@ -2356,7 +2398,7 @@ function buildGibeon(){
  for(let i=0;i<12;i++){const x=(i%2?1:-1)*(18+(i%4)*2),z=12-i*3;add(cyl(.16,.25,2.7,7),wood,x,1.35,z);add(new THREE.IcosahedronGeometry(1.4,1),olive,x,3,z);}
  const service=new THREE.Group();r.add(service);for(let i=0;i<5;i++){add(box(.3,.3,2.8),wood,5+i*.4,.2,-19,service);}
  for(let i=0;i<3;i++)add(new THREE.CylinderGeometry(.4,.3,.8,9),0x84644a,8+i,.4,-18,service);
- chapterCast=['Envoy','Envoy','Elder','Elder'].map((n,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0x827055,0x9b8466,0x695b45,0xc2a87c][i],long:true,sash:0x875b37,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
+ chapterCast=['Envoy','Envoy','Elder','Elder'].map((n,i)=>{const h=human({who:n,variant:'elder',lod:true,skin:0x9d6b49,tunic:[0x827055,0x9b8466,0x695b45,0xc2a87c][i],long:true,sash:0x875b37,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
  gib={goods,town,service};
 }
 function gibStage(st){if(!gib)return;st=preSplice(st);gib.goods.visible=st<=3;gib.town.visible=st>=4;gib.service.visible=st===7;
@@ -2402,7 +2444,7 @@ function buildSiege(){
  const seal=add(new THREE.DodecahedronGeometry(1.7,1),stone,-10,1,-13,cave);seal.visible=false;
  const flags=new THREE.Group();r.add(flags);for(let i=0;i<7;i++){const x=-14+i*4.5;add(cyl(.07,.07,3.8,7),wood,x,1.9,-21,flags);add(box(1.5,.85,.07),0x9a493b,x+.7,3.3,-21,flags);}
  const hail=new THREE.Group();r.add(hail);for(let i=0;i<45;i++){const h=add(new THREE.IcosahedronGeometry(.14,0),0xd5e3e8,Math.sin(i*2.4)*12,3+(i%9)*.5,Math.cos(i*1.7)*12,hail);h.userData.base=h.position.y;}
- chapterCast=['Messenger','Elder','Caleb'].map((n,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
+ chapterCast=['Messenger','Elder','Caleb'].map((n,i)=>{const h=human({who:n,variant:'elder',lod:true,skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
  siege={city,camp,cave,seal,flags,hail};
 }
 function siegeStage(st){
@@ -2483,7 +2525,7 @@ function buildSouth(){
  }
  const camp=new THREE.Group();r.add(camp);
  for(const x of [-11,11])for(const z of [10,18]){const roof=add(new THREE.CylinderGeometry(.05,2.8,2.5,4),0xc5ae87,x,1.25,z,camp);roof.rotation.y=Math.PI/4;add(box(1,1.5,.1),wood,x,.75,z+2,camp);}
- chapterCast=['Joshua’s officer','Caleb','Scout'].map((n,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
+ chapterCast=['Joshua’s officer','Caleb','Scout'].map((n,i)=>{const h=human({who:n,variant:'elder',lod:true,skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
  south={cities,camp};
 }
 function southStage(st){
@@ -2554,7 +2596,7 @@ function buildNorth(){
  const city=new THREE.Group();r.add(city);
  for(const s of [-1,1]){add(box(11,3.4,1.5),clay,s*8,1.7,-20,city);add(box(3,5,3),stone,s*3,2.5,-20,city);for(let j=0;j<4;j++){add(box(1,.6,1.5),stone,s*(5+j*2.3),3.7,-20,city);add(box(3.4,3,4),clay,s*(6+j*3),1.5,-26,city);}}
  const fire=new THREE.Group();r.add(fire);for(let i=0;i<20;i++){const f=add(new THREE.ConeGeometry(.6,2,5),i%2?0xe8a34c:0xb84c27,-12+i*1.2,1,-22,fire);}
- chapterCast=['Joshua','Scout','Elder'].map((n,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
+ chapterCast=['Joshua','Scout','Elder'].map((n,i)=>{const h=human({who:n,variant:'elder',lod:true,skin:0x9d6b49,tunic:[0x99704d,0x786a50,0x9a794f][i],long:true,sash:0x80583c,hair:0x544333,beard:0x675447});r.add(h.g);return h;});
  north={lake,camp,carts,city,fire};
 }
 let northWave=0,northAction=0,northFx=null;
@@ -2638,7 +2680,7 @@ function buildShiloh(){
  for(const x of [-16,16])for(let z=-15;z<=15;z+=7){a(box(3,.15,3),stone,x,.08,z);const t=a(new THREE.CylinderGeometry(0,2.3,2.3,4),cloth,x,1.2,z);t.rotation.y=Math.PI/4;}
  shiloh={markers,lots,city};
  addAllotmentProps(13,r);
- const names=['Joshua','Caleb','Elder','Priest'];names.forEach((name,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:i===3?cloth:0x79654c,long:true,sash:blue,hair:0xaaa090,beard:0x796958});r.add(h.g);h.g.position.set(-4+i*2.5,0,-12);chapterCast.push(h);});
+ const names=['Joshua','Caleb','Elder','Priest'];names.forEach((name,i)=>{const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:i===3?cloth:0x79654c,long:true,sash:blue,hair:0xaaa090,beard:0x796958});r.add(h.g);h.g.position.set(-4+i*2.5,0,-12);chapterCast.push(h);});
 }
 function shilohStage(st){if(!shiloh)return;shilohPlaced=0;shiloh.markers.visible=st===6;shiloh.lots.visible=st===5;shiloh.city.visible=st===7;allotmentStage(13,st);chapterCast.forEach((h,i)=>{h.g.position.set(-4+i*2.5,0,-12);h.g.rotation.y=0;});}
 function shilohRoute(dt,m,x,z){
@@ -2692,7 +2734,7 @@ function buildShechem(){
  const book=new THREE.Group();r.add(book);mesh(box(1.5,.14,1),wood,book,6,1,-6);mesh(box(1.2,.08,.8),cloth,book,6,1.12,-6);book.visible=false;
  const records=new THREE.Group();r.add(records);for(const [x,z] of shechemPaths[2])mesh(box(1,.9,1),stone,records,x,.45,z);records.visible=false;
  for(let i=0;i<12;i++){const x=(i%6-2.5)*2.1,z=7+Math.floor(i/6)*3;const h=a(box(1.3,.1,.8),cloth,x,.08,z);}
- const names=['Joshua','Elder','Priest','Elder','Elder'];names.forEach((name,i)=>{const h=human({variant:'elder',lod:cfg.quality!=='high',skin:0x9d6b49,tunic:i===2?cloth:0x79654c,long:true,sash:0x4e6582,hair:0xaaa090,beard:0x796958});r.add(h.g);chapterCast.push(h);});
+ const names=['Joshua','Elder','Priest','Elder','Elder'];names.forEach((name,i)=>{const h=human({who:name,variant:'elder',lod:true,skin:0x9d6b49,tunic:i===2?cloth:0x79654c,long:true,sash:0x4e6582,hair:0xaaa090,beard:0x796958});r.add(h.g);chapterCast.push(h);});
  shechem={witness,book,records};
  addAllotmentProps(14,r);
 }

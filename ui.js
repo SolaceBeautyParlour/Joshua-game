@@ -1,14 +1,6 @@
 /* HUD skin, minimap, dialogue box and title screen. */
 import {ART} from './art.js';
 const $=id=>document.getElementById(id);
-const svg=b=>`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`;
-const ICON={
- square:svg('<path d="M39 5 43 9 21 33 15 27Z" fill="#fff4cf"/><path d="M10 26 22 38M15 33 7 41" stroke-width="5"/>'),
- triangle:svg('<path d="M24 3 28 17 41 9 32 22 46 25 32 29 39 42 27 33 23 46 20 32 7 39 16 27 3 23 17 20 10 8 21 16Z" fill="#ffe9a8" stroke="#ff8a1e" stroke-width="2"/>'),
- circle:svg('<circle cx="29" cy="9" r="4.5" fill="currentColor"/><path d="M26 18 20 29l9 6-2 10M20 29l-6 9H6M26 18l8 8 8-1M26 18l-10 2-3 7"/>'),
- cross:svg('<circle cx="24" cy="10" r="4.5" fill="currentColor"/><path d="M24 17v11l-10 6 3 8M24 28l11 5-3 9M24 20 12 14M24 20l12-7M9 45h30"/>'),
- guard:svg('<path d="M24 5 40 11v12c0 10-7 16-16 20-9-4-16-10-16-20V11Z" fill="#eef2ff"/><path d="M24 11v26" stroke="#7a8198"/>')};
-
 export function createUI(game){
   const css=document.createElement('style');css.textContent=`
   #hud #top,#hud #boss{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
@@ -34,11 +26,6 @@ export function createUI(game){
   #combo{font:italic 900 34px/1 Georgia,serif!important;text-transform:capitalize;right:calc(10px + env(safe-area-inset-right))!important;left:auto!important;top:128px!important;bottom:auto!important;text-align:right!important;padding:6px 16px 8px 34px;background:linear-gradient(100deg,transparent 4%,#4a0d08e0 18%,#1c0704d0 80%,transparent 96%);white-space:nowrap}
   #combo small{font:700 13px Arial;color:#fff;display:block;-webkit-text-stroke:0}#combo:empty{display:none}
   .b{color:#fff4d6!important}
-  #btns .b svg{width:64%;height:64%;filter:drop-shadow(0 1px 2px #000)}
-  #btns [data-face=square]{color:#ff8fd0!important}
-  #btns [data-face=triangle]{color:#5fe0b0!important}
-  #btns [data-face=circle]{color:#ff6a6a!important}
-  #btns [data-face=cross]{color:#8fb4ff!important}
   #joy{background:radial-gradient(circle,#ffffff14 40%,#0a0e1a66 72%)!important;border:3px solid #e9e2d255!important;box-shadow:0 0 0 2px #0006!important}
   #knob{background:radial-gradient(circle at 40% 35%,#d8d8de,#5b5e6a 70%)!important;box-shadow:0 3px 8px #000a!important}
   #cap{left:210px!important;right:230px!important;bottom:8px!important;min-height:52px;box-sizing:border-box;text-align:left!important;padding:8px 16px!important;font:13.5px/1.35 Arial,sans-serif!important;text-shadow:0 1px 2px #000!important;background:linear-gradient(90deg,#0b1020ee 75%,#0b102055)!important;border-top:1px solid #d9a84588}
@@ -59,7 +46,6 @@ export function createUI(game){
   #splash figcaption{position:absolute;left:12px;top:8px;font:italic 700 clamp(18px,3vw,30px) Georgia,serif;color:#fff;text-shadow:0 2px 6px #000,0 0 3px #000}`;
   document.head.appendChild(css);
   const hud=$('hud'),mini=document.createElement('canvas');mini.id='mini';mini.width=mini.height=208;hud.appendChild(mini);
-  
   const port=$('port').getContext('2d'),face=new Image();face.onload=()=>port.drawImage(face,0,0,132,132);face.src=ART.Joshua;
 
   /* dialogue box: "Scene — Speaker: line" gets a name plate and, where the art has one, a portrait */
@@ -84,7 +70,7 @@ export function createUI(game){
   return{
     splash(key,title,secs=3.5){splash.querySelector('img').src=ART[key];splash.querySelector('figcaption').textContent=title;splash.style.opacity=1;clearTimeout(timer);timer=setTimeout(()=>splash.style.opacity=0,secs*1000)},
     hideSplash(){splash.style.opacity=0},
-    update(dt){const on=game.phase()==='battle'||game.phase()==='march';mini.style.display=on?'':'none';if(!on||(t-=dt)>0)return;t=.1;
+    update(dt){const on=['battle','march','camp'].includes(game.phase());mini.style.display=on?'':'none';if(!on||(t-=dt)>0)return;t=.1;
       const s=game.map(),k=2.4,c=104;x.clearRect(0,0,208,208);x.save();x.beginPath();x.arc(c,c,104,0,7);x.clip();
       x.fillStyle='#5d4a2e';x.fillRect(0,0,208,208);x.translate(c,c);x.rotate(s.yaw+Math.PI);x.translate(-s.x*k,-s.z*k);
       x.fillStyle='#8a7148';x.beginPath();x.arc(0,0,30*k,0,7);x.fill();x.strokeStyle='#e8d3a4';x.lineWidth=5;x.setLineDash(s.down?[6,12]:[]);x.stroke();x.setLineDash([]);

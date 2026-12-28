@@ -78,13 +78,13 @@ function materials(){if(M)return M;const t=textures(),std=o=>new THREE.MeshStand
 }
 
 /* ---------- batching: one mesh per material ---------- */
-function Batch(){const solids=[],by=new Map(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
-  return {solids,
+export function Batch(){const by=new Map(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
+  return {
     add(geo,mat,x=0,y=0,z=0,sx=1,sy=1,sz=1,ry=0,rx=0,rz=0,parent){
       let g=geo.index?geo.toNonIndexed():geo.clone();
       m4.compose(new V3(x,y,z),q.setFromEuler(e.set(rx,ry,rz,'YXZ')),new V3(sx,sy,sz));g.applyMatrix4(m4);if(parent)g.applyMatrix4(parent);
       if(!by.has(mat))by.set(mat,[]);by.get(mat).push(g)},
-    flush(root,{cast=true,receive=true}={}){if(solids.length){const o=new THREE.Object3D();o.userData.solids=solids.splice(0);root.add(o)}for(const [mat,list] of by){const mesh=new THREE.Mesh(mergeGeometries(list),mat);
+    flush(root,{cast=true,receive=true}={}){for(const [mat,list] of by){const mesh=new THREE.Mesh(mergeGeometries(list),mat);
       mesh.castShadow=cast&&!mat.transparent;mesh.receiveShadow=receive&&!mat.transparent;mesh.userData.gfx=true;root.add(mesh);list.forEach(g=>g.dispose())}by.clear()}
   }}
 
@@ -111,7 +111,7 @@ function shapes(){if(G)return G;
 /* ---------- props ---------- */
 const frameAt=(x,z,ry)=>new THREE.Matrix4().makeRotationY(ry).setPosition(x,0,z);
 function blob(b,x,z,rx,rz,ry=0){b.add(shapes().disc,materials().shade,x,.015+R()*.01,z,rx,1,rz,ry)}
-export function palm(b,x,z,h=6){b.solids.push({x,z,r:.45});const g=shapes(),m=materials(),lean=rr(-.12,.12),n=9;let px=x,pz=z;
+export function palm(b,x,z,h=6){const g=shapes(),m=materials(),lean=rr(-.12,.12),n=9;let px=x,pz=z;
   for(let i=0;i<n;i++){const t=(i+.5)/n,w=.27-.12*t;px=x+Math.sin(lean)*t*t*h*.9;b.add(g.taper,m.trunk,px,t*h,z,w*1.12,h/n*1.08,w*1.12,i)}
   px=x+Math.sin(lean)*h*.9;pz=z;
   for(let j=0;j<13;j++){const a=j/13*TAU+R()*.3,s=rr(.9,1.25);b.add(g.frond,m.frond,px,h-.1,pz,s,s,s,a,j%3===0?-.55:rr(-.2,.25))}
@@ -119,7 +119,7 @@ export function palm(b,x,z,h=6){b.solids.push({x,z,r:.45});const g=shapes(),m=ma
   blob(b,x+.6,z,2.2,1.8)}
 export function grass(b,x,z,s=1){b.add(shapes().tuft,materials().grass,x,-.02,z,s*rr(.7,1.3),s*rr(.45,.85),s*rr(.7,1.3),R()*TAU)}
 export function shrub(b,x,z,s=1){const g=shapes(),m=materials();for(let i=0;i<9;i++)b.add(g.tuft,m.leaves,x+rr(-.6,.6)*s,rr(-.25,.25)*s,z+rr(-.6,.6)*s,s*1.1,s*rr(.8,1.3),s*1.1,R()*TAU);blob(b,x,z,s,s)}
-export function rock(b,x,z,sx,sy,sz,mat,y=0){if(y<1&&sy>.5&&sx<5)b.solids.push({x,z,r:Math.min(sx,sz)*.8});const g=shapes();b.add(g.rocks[(R()*3)|0],mat||materials().rock,x,y,z,sx,sy,sz,R()*TAU);if(sx<6)blob(b,x+sx*.25,z,sx*1.35,sz*1.35)}
+export function rock(b,x,z,sx,sy,sz,mat,y=0){const g=shapes();b.add(g.rocks[(R()*3)|0],mat||materials().rock,x,y,z,sx,sy,sz,R()*TAU);if(sx<6)blob(b,x+sx*.25,z,sx*1.35,sz*1.35)}
 export function jars(b,x,z,n=3){const g=shapes(),m=materials();for(let i=0;i<n;i++){const px=x+(i%3)*.72+rr(-.1,.1),pz=z+((i/3)|0)*.6+rr(-.15,.15),s=rr(.75,1.15);
   b.add(g.jar,m.clay,px,0,pz,s,s,s);b.add(g.cyl,m.woodDark,px,.62*s,pz,.34*s,.05,.34*s);blob(b,px+.15,pz,.55,.5)}}
 export function crates(b,x,z,ry=0){const g=shapes(),m=materials(),f=frameAt(x,z,ry);
@@ -127,7 +127,7 @@ export function crates(b,x,z,ry=0){const g=shapes(),m=materials(),f=frameAt(x,z,
     for(const e of[-1,1]){b.add(g.box,m.woodDark,px,py+e*s*.43,pz,s*1.06,s*.12,s*1.06,0,0,0,f);b.add(g.box,m.woodDark,px+e*s*.43,py,pz,s*.12,s,s*1.06,0,0,0,f)}}
   blob(b,x+.5,z,1.5,1)}
 /* Pavilion tent with a sagging roof, scalloped valance, open front and guy ropes. */
-export function tent(b,x,z,ry,w=5,d=4.4,trim){b.solids.push({x,z,r:Math.min(w,d)*.48});const g=shapes(),m=materials(),f=frameAt(x,z,ry),wall=2.05,peak=1.75;trim=trim||m.red;
+export function tent(b,x,z,ry,w=5,d=4.4,trim){const g=shapes(),m=materials(),f=frameAt(x,z,ry),wall=2.05,peak=1.75;trim=trim||m.red;
   const roof=(()=>{const geo=new THREE.PlaneGeometry(1,1,12,8),p=geo.attributes.position,uv=geo.attributes.uv;
     return side=>{for(let i=0;i<p.count;i++){const u=uv.getX(i),v=uv.getY(i);
       p.setXYZ(i,(u-.5)*(w+.5)*(1-v*.42),wall+v*peak-Math.sin(v*Math.PI)*.22-Math.sin(u*Math.PI*3)**2*.07*(1-v),side*(d/2+.3)*(1-v))}

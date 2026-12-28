@@ -21,18 +21,41 @@ function detailNormal(){
   const t=new THREE.DataTexture(d,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export const weave=detailNormal();
+/* gently uneven height field: skin pores and hand-beaten metal */
+function bumpNormal(cells,octaves,depth){
+  const n=256,d=new Uint8Array(n*n*4),H=new Float32Array(n*n);
+  for(let o=0;o<octaves;o++){const c=cells<<o,v=(x,y)=>noise3((x+c)%c,(y+c)%c,o*7+cells),amp=1/(1<<o);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){const u=x/n*c,w=y/n*c,i=u|0,j=w|0,a=smooth(u-i),b=smooth(w-j);
+      H[y*n+x]+=amp*((v(i,j)*(1-a)+v(i+1,j)*a)*(1-b)+(v(i,j+1)*(1-a)+v(i+1,j+1)*a)*b)}}
+  const h=(x,y)=>H[((y+n)%n)*n+(x+n)%n];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(y*n+x)*4,v=new V3((h(x-1,y)-h(x+1,y))*depth,(h(x,y-1)-h(x,y+1))*depth,1).normalize();
+    d[i]=(v.x*.5+.5)*255;d[i+1]=(v.y*.5+.5)*255;d[i+2]=(v.z*.5+.5)*255;d[i+3]=255}
+  const t=new THREE.DataTexture(d,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=4;t.needsUpdate=true;return t;
+}
 function rim(mat,color,power){mat.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',
   `float fr=pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),3.0);outgoingLight+=vec3(${color})*fr*${power.toFixed(2)};\n#include <opaque_fragment>`)};mat.customProgramCacheKey=()=>'rim'+color+power;return mat}
-const matte=rim(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:0,normalMap:weave,normalScale:new THREE.Vector2(.35,.35),side:THREE.DoubleSide}),'1.0,0.62,0.35',.32);
-const metal=rim(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.72,normalMap:weave,normalScale:new THREE.Vector2(.6,.6),side:THREE.DoubleSide}),'1.0,0.75,0.45',.4);
+const matte=rim(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:0,normalMap:weave,normalScale:new THREE.Vector2(.22,.22),side:THREE.DoubleSide}),'1.0,0.62,0.35',.26);
+const metal=rim(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.36,metalness:.82,normalMap:bumpNormal(16,2,2.2),normalScale:new THREE.Vector2(.3,.3),side:THREE.DoubleSide}),'1.0,0.75,0.45',.34);
+/* skin: fine pores, a soft sheen, and a warm bleed where light turns into shade, as it does through flesh */
+const skinMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.52,metalness:0,normalMap:bumpNormal(48,3,1.6),normalScale:new THREE.Vector2(.22,.22),envMapIntensity:.55,side:THREE.DoubleSide});
+skinMat.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+  {float facing=clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
+  #if NUM_DIR_LIGHTS > 0
+  float nl=dot(normal,directionalLights[0].direction);
+  float bleed=smoothstep(-0.55,0.15,nl)*(1.0-smoothstep(0.15,0.75,nl));
+  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.17,0.055,0.03)*bleed;
+  #endif
+  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.10,0.045,0.03)*pow(1.0-facing,2.0);}`)};
+skinMat.customProgramCacheKey=()=>'skin';
 const hairMat=rim(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8,metalness:0,side:THREE.DoubleSide,envMapIntensity:.35}),'0.9,0.6,0.35',.08);
 let eyeMat;
 function eyes(){ if(eyeMat)return eyeMat;
-  const c=document.createElement('canvas');c.width=256;c.height=128;const x=c.getContext('2d');
-  x.fillStyle='#a89c92';x.fillRect(0,0,256,128);
+  const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');x.scale(4,4);
+  x.fillStyle='#b9ada3';x.fillRect(0,0,256,128);
   for(const [r,col] of[[20,'#1b0e06'],[17,'#3a1f0e'],[12,'#56321a'],[7,'#070302']]){x.beginPath();x.arc(64,64,r,0,7);x.fillStyle=col;x.fill()}
+  for(let i=0;i<90;i++){const a=i/90*7,k=noise3(i,3,1);x.strokeStyle=k>.5?'rgba(190,125,55,.45)':'rgba(20,8,2,.5)';x.lineWidth=.5;x.beginPath();x.moveTo(64+Math.cos(a)*7,64+Math.sin(a)*7);x.lineTo(64+Math.cos(a)*(12+k*5),64+Math.sin(a)*(12+k*5));x.stroke()}
   x.beginPath();x.arc(59,58,3,0,7);x.fillStyle='#fff';x.fill();
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return eyeMat=new THREE.MeshStandardMaterial({map:t,roughness:.15});
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return eyeMat=new THREE.MeshPhysicalMaterial({map:t,roughness:.3,clearcoat:1,clearcoatRoughness:.06});
 }
 
 /* ---------- geometry helpers ---------- */
@@ -58,10 +81,29 @@ function variant(name){
 }
 const BONE=()=>Object.fromEntries(DATA.bones.map((b,i)=>[b,i]));
 
-/* outfit -> two skinned geometries (matte, metal) */
+/* Split each triangle in four and round the new points off along the surface normals (Phong tessellation).
+   Edges shared with triangles that are left alone stay straight, so no cracks open. */
+function subdivide(V,tris,pick){
+  const key=(a,b)=>a<b?a*1e6+b:b*1e6+a,use=new Map(),chosen=tris.map(t=>!pick||t.every(i=>pick(V[i])));
+  tris.forEach((t,k)=>{if(chosen[k])for(let e=0;e<3;e++){const q=key(t[e],t[(e+1)%3]);use.set(q,(use.get(q)||0)+1)}});
+  const mids=new Map();
+  const mid=(a,b)=>{const q=key(a,b);let m=mids.get(q);if(m!==undefined)return m;
+    const A=V[a],C2=V[b],p=A.p.clone().add(C2.p).multiplyScalar(.5),n=A.n.clone().add(C2.n).normalize();
+    /* only the face and head are rounded; elsewhere the skin must stay under the clothes */
+    if(use.get(q)>1&&A.head&&C2.head){const pa=p.clone().addScaledVector(A.n,-p.clone().sub(A.p).dot(A.n)),pb=p.clone().addScaledVector(C2.n,-p.clone().sub(C2.p).dot(C2.n));p.lerp(pa.add(pb).multiplyScalar(.5),.7)}
+    const w=new Map();for(const v of[A,C2])v.si.forEach((bone,i)=>{if(v.sw[i])w.set(bone,(w.get(bone)||0)+v.sw[i]/2)});
+    const top=[...w].sort((x,y)=>y[1]-x[1]).slice(0,4),sum=top.reduce((s,x)=>s+x[1],0)||1,si=[0,0,0,0],sw=[0,0,0,0];
+    top.forEach(([bone,x],i)=>{si[i]=bone;sw[i]=Math.round(x/sum*255)});
+    m=V.push({p,n,si,sw,head:A.head&&C2.head})-1;mids.set(q,m);return m};
+  const out=[];
+  tris.forEach((t,k)=>{const [a,b,c]=t;if(!chosen[k]){out.push(t);return}const d=mid(a,b),e=mid(b,c),f=mid(c,a);out.push([a,d,f],[d,b,e],[f,e,c],[d,e,f])});
+  return out}
+
+/* outfit -> skinned geometries (skin, cloth, metal) */
 const outfits={};
 function outfit(o){
-  const key=JSON.stringify([o.variant,o.lod,o.skin,o.tunic,o.armor,o.long,o.sash,o.helmet,o.greaves,o.hair,o.beard]);
+  const fine=o.variant==='hero'&&!o.lod;
+  const key=JSON.stringify([fine,o.variant,o.lod,o.skin,o.tunic,o.armor,o.long,o.sash,o.helmet,o.greaves,o.hair,o.beard]);
   if(outfits[key])return outfits[key];
   const v=variant(o.variant),{P,N,J}=v,B=BONE(),si=arr(Uint8Array,DATA.si),sw=arr(Uint8Array,DATA.sw);
   let F=arr(Uint16Array,DATA.F);
@@ -99,7 +141,7 @@ function outfit(o){
   /* skin with painted face */
   const skin=new C(o.skin??0xa06c4a),eye=J.eyeL,mouth=J.mouth,front=eye.z;
   const hairCol=new C(o.hair??0x1c100a),beardCol=o.beard!=null?new C(o.beard):null;
-  const paint=(p,i)=>{const col=skin.clone().multiplyScalar(.94+noise3(p.x*310,p.y*310,p.z*310)*.1+noise3(Math.round(p.x*40),Math.round(p.y*40),7)*.06);
+  const paint=(p,onHead)=>{const col=skin.clone().multiplyScalar(.94+noise3(p.x*310,p.y*310,p.z*310)*.1+noise3(Math.round(p.x*40),Math.round(p.y*40),7)*.06);
     const ax=Math.abs(p.x);
     if(p.y>mouth.y-.1){
       const lip=Math.hypot(p.x/.03,(p.y-mouth.y)/.012);if(lip<1&&p.z>mouth.z)col.lerp(new C(o.variant==='woman'?0x8e3a34:0x7c4138),.7*(1-lip*lip*.5));
@@ -107,13 +149,22 @@ function outfit(o){
       const brow=Math.abs(p.y-(eye.y+.021-(ax-.034)**2*5));if(brow<.0075&&ax>.01&&ax<.062&&p.z>front-.012)col.lerp(hairCol,.9*(1-brow/.009));
       const lid=Math.hypot((ax-eye.x)/.022,(p.y-eye.y)/.012);if(lid<1.15&&p.z>front-.004)col.multiplyScalar(.72);
       const scalp=p.y>eye.y+.062+Math.max(0,p.z-front+.02)*.2||(p.z<front-.085&&p.y>eye.y-.045)||(ax>.064&&p.z<front-.05&&p.y>eye.y-.015);
-      if(scalp&&dom(i)==='head')col.lerp(hairCol,.88);
+      if(scalp&&onHead)col.lerp(hairCol,.88);
       if(beardCol&&p.y<mouth.y+.012&&p.y>mouth.y-.085&&p.z>front-.075&&lip>1.1)col.lerp(beardCol,.82);
       else if(beardCol&&Math.abs(p.y-mouth.y-.016)<.006&&ax<.032&&p.z>mouth.z)col.lerp(beardCol,.8);
     }
     return col};
   const covered=i=>{const y=P[i*3+1];return (torso(i)&&y>hipY&&y<neckY-.07)||(o.long&&y<hipY&&y>.25&&Math.abs(P[i*3])<.22&&!dom(i).includes('arm')&&!dom(i).includes('hand'))};
-  shell(matteB,i=>!covered(i),0,paint);
+  const skinB=Build();
+  {const map=new Map(),V=[];let tris=[];
+    for(let f=0;f<F.length;f+=3){if(covered(F[f])&&covered(F[f+1])&&covered(F[f+2]))continue;
+      /* the tunic is cut from exactly these triangles, so the skin beneath is never seen and would only show through */
+      if(o.tunic!=null&&isTunic(F[f])&&isTunic(F[f+1])&&isTunic(F[f+2]))continue;
+      tris.push([0,1,2].map(k=>{const i=F[f+k];let m=map.get(i);if(m===undefined){m=V.push({p:pos(i),n:nrm(i),si:[...si.subarray(i*4,i*4+4)],sw:[...sw.subarray(i*4,i*4+4)],head:dom(i)==='head'})-1;map.set(i,m)}return m}))}
+    if(!o.lod)tris=subdivide(V,tris);
+    if(fine)tris=subdivide(V,tris,v=>v.head);
+    for(const v of V){addVert(skinB,v.p,paint(v.p,v.head),v.si,v.sw)}
+    for(const t of tris)skinB.idx.push(...t);}
   if(o.tunic!=null)shell(matteB,isTunic,o.armor!=null?.006:.009,o.tunic,{fold:.0035,smoothing:1,noise:.2});
   if(o.armor!=null){
     shell(metalB,isCuirass,.024,(p)=>{const band=Math.abs(p.y-waist-.06)<.02||p.y>neckY-.075||Math.abs(p.x)<.008;
@@ -153,7 +204,8 @@ function outfit(o){
     if(o.armor!=null)loft(matteB,waist,hipY-.16,4,seg,.036,.05,(p,k,a)=>{const strip=Math.floor(a/(Math.PI*2)*22)%2;return shade(k>.82?0xb9862f:strip?0x5a3418:0x3d2210,p,.2)},legW,22);
     loft(matteB,waist+.045,waist-.035,2,seg,.042,.004,(p)=>shade(o.sash??0x6b4a1f,p,.2),()=>[[B.hips,B.spine,0,0],[150,105,0,0]],0);
   }
-  return outfits[key]={matte:geom(matteB),metal:metalB.idx.length?geom(metalB):null};
+  const skinG=geom(skinB),uv=skinG.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*3,uv.getY(i)*2.4);
+  return outfits[key]={skin:skinG,matte:geom(matteB),metal:metalB.idx.length?geom(metalB):null};
 }
 
 /* ---------- hair and beard: tapered locks grown from head vertices ---------- */
@@ -163,11 +215,11 @@ function hairGeom(o){
   if(locks[key])return locks[key];
   seed=4242;
   const {P,N,J,n}=variant(o.variant),si=arr(Uint8Array,DATA.si),head=DATA.bones.indexOf('head'),b=Build(),eye=J.eyeL,mouth=J.mouth,c=J.eyeL.clone().setX(0);c.y+=.025;c.z-=.085;
-  const lock=(p,dir,len,wid,col,grav)=>{const seg=o.lod?2:4;let q=p.clone();const d=dir.clone().normalize(),base=b.p.length/3;
+  const lock=(p,dir,len,wid,col,grav)=>{const seg=o.lod?2:len>.08?9:4;let q=p.clone();const d=dir.clone().normalize(),base=b.p.length/3;
     for(let s=0;s<=seg;s++){const k=s/seg,side=new V3().crossVectors(d,q.clone().sub(c)).normalize().multiplyScalar(wid*(1-k*.85));
       const cc=new C(col).multiplyScalar(.8+k*.25+rnd()*.2);
       addVert(b,q.clone().add(side).sub(J.head),cc);addVert(b,q.clone().sub(side).sub(J.head),cc);
-      d.y-=grav;d.normalize();q.addScaledVector(d,len/seg);
+      d.y-=grav*4/seg;d.normalize();q.addScaledVector(d,len/seg);
       const out=q.clone().sub(c),r=Math.hypot(out.x/.092,out.y/.118,out.z/.112);if(r<1.02)q.copy(c).addScaledVector(out,1.02/r);}
     for(let s=0;s<seg;s++){const i=base+s*2;b.idx.push(i,i+2,i+1,i+1,i+2,i+3)}};
   for(let i=0;i<n;i++){ if(si[i*4]!==head)continue;
@@ -176,11 +228,12 @@ function hairGeom(o){
     if(scalp&&nn.dot(p.clone().sub(c))>0&&rnd()<(o.lod?.45:1)){
       const flow=new V3(p.x*3,-.45,-.9),d=flow.addScaledVector(nn,-flow.dot(nn)).normalize().addScaledVector(nn,.1);
       const long=o.longHair&&p.z<eye.z-.05;const under=o.helmet!=null&&p.y>eye.y+.02;
-      if(!under)for(let c2=0;c2<(o.lod?1:3);c2++){const j=new V3(rnd()-.5,rnd()-.5,rnd()-.5);lock(p.clone().addScaledVector(j,.009).addScaledVector(nn,.003),d.clone().addScaledVector(j,.25),long?.13+rnd()*.09:.028+rnd()*.022,o.lod?.011:.0032,o.hair??0x1c100a,long?.34:.12)}}
+      if(!under)for(let c2=0;c2<(o.lod?1:7);c2++){const j=new V3(rnd()-.5,rnd()-.5,rnd()-.5);lock(p.clone().addScaledVector(j,.013).addScaledVector(nn,.002+rnd()*.003),d.clone().addScaledVector(j,.16),long?.13+rnd()*.09:.028+rnd()*.022,o.lod?.011:.0021,o.hair??0x1c100a,long?.34:.12)}}
     if(o.beard!=null){const lip=Math.hypot(p.x/.031,(p.y-mouth.y)/.013);
       if(p.y<mouth.y+.004&&p.y>mouth.y-.085&&p.z>eye.z-.07&&lip>1.15&&nn.dot(p.clone().sub(c))>0&&rnd()<(o.lod?.4:.9)){
         const low=smooth((mouth.y-p.y)/.04);
-        lock(p.clone(),nn.clone().multiplyScalar(.5).add(new V3(0,-1,.1)),.012+low*(o.longBeard?.09:.032)*(.6+rnd()*.6),o.lod?.009:.0045,o.beard,.25)}}
+        for(let c3=0;c3<(o.lod?1:3);c3++){const j=c3?new V3(rnd()-.5,rnd()-.5,rnd()-.5):new V3();
+          lock(p.clone().addScaledVector(j,.008),nn.clone().multiplyScalar(.5).add(new V3(0,-1,.1)).addScaledVector(j,.35),.01+low*(o.longBeard?.09:.03)*(.6+rnd()*.6),o.lod?.009:.0026,o.beard,.25)}}}
   }
   return locks[key]=b.idx.length?geom(b):null;
 }
@@ -245,6 +298,14 @@ function fittings(o,J,B){
     g.quaternion.setFromUnitVectors(new V3(0,-1,0),d);
     for(let k=0;k<3;k++){const p=M(new THREE.SphereGeometry(.088-k*.006,16,8,0,Math.PI*2,0,Math.PI*.42),gear.gold,g,0,-.015-k*.042,0);p.scale.set(1,.85,1)}}
 }
+function headband(o,J,B,material){
+  const {P,n}=variant(o.variant),si=arr(Uint8Array,DATA.si),head=DATA.bones.indexOf('head'),y=J.eyeL.y+.064,z=J.eyeL.z-.082,seg=48,rad=new Array(seg).fill(0);
+  for(let i=0;i<n;i++){if(si[i*4]!==head||Math.abs(P[i*3+1]-y)>.022)continue;const x=P[i*3],dz=P[i*3+2]-z,a=Math.round(Math.atan2(x,dz)/(Math.PI*2)*seg+seg)%seg;rad[a]=Math.max(rad[a],Math.hypot(x,dz))}
+  for(let k=0;k<seg;k++)if(!rad[k]){for(let d=1;d<seg;d++){const r=Math.max(rad[(k+d)%seg],rad[(k-d+seg)%seg]);if(r){rad[k]=r;break}}}
+  const soft=rad.map((r,k)=>Math.max(r,(rad[(k+seg-1)%seg]+r+rad[(k+1)%seg])/3)+.0045);
+  const pts=soft.map((r,k)=>{const a=k/seg*Math.PI*2;return new V3(Math.sin(a)*r,y-J.head.y-Math.max(0,-Math.cos(a))*.012,z-J.head.z+Math.cos(a)*r)});
+  const m=M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),96,.0055,6,true),material,B.head);m.castShadow=false;
+}
 /* ---------- a character ---------- */
 const PARENT={spine:'hips',chest:'spine',neck:'chest',head:'neck',clavL:'chest',uarmL:'clavL',farmL:'uarmL',handL:'farmL',thighL:'hips',shinL:'thighL',footL:'shinL',
   clavR:'chest',uarmR:'clavR',farmR:'uarmR',handR:'farmR',thighR:'hips',shinR:'thighR',footR:'shinR'};
@@ -258,7 +319,7 @@ export function human(o){
   const skel=new THREE.Skeleton(bones);
   const skinned=(geometry,mat)=>{const m=new THREE.SkinnedMesh(geometry,mat);body.add(m);m.bind(skel,new THREE.Matrix4());m.castShadow=true;m.receiveShadow=!o.lod;if(o.lod)m.castShadow=false;
     m.boundingSphere=new THREE.Sphere(new V3(0,1,0),2.2);return m};
-  skinned(geo.matte,matte);if(geo.metal)skinned(geo.metal,metal);
+  skinned(geo.skin,skinMat);skinned(geo.matte,matte);if(geo.metal)skinned(geo.metal,metal);
   const hg=hairGeom(o);if(hg)M(hg,hairMat,B.head).castShadow=!o.lod;
   const near=!o.lod;
   if(o.lod){const s=new THREE.Mesh(blobGeo,blobMat);s.rotation.x=-Math.PI/2;s.position.y=.035;g.add(s)}
@@ -285,7 +346,7 @@ export function human(o){
       }
     }
     if(o.helmet==null && o.sash!=null){
-      const band=ring(B.head,.088,.009,0,J.eyeL.y-J.head.y+.062,J.eyeL.z-J.head.z-.075,leather);band.scale.z=1.12;
+      headband(o,J,B,leather);
     }
   }
   if(o.helmet!=null)B.head.add(fuse(helmet(metalFor(o.helmet),o.crest,J),near));
@@ -302,7 +363,7 @@ export function human(o){
     const cm=new THREE.MeshStandardMaterial({color:0xffffff,map:capeMap(o.cape),roughness:.78,side:THREE.DoubleSide,normalMap:weave,emissive:new C(o.cape).multiplyScalar(.12)});
     const cape=M(cg,cm,B.chest);cape.position.set(0,top-J.chest.y,-.195);cape.frustumCulled=false;h.cape=cape;h.capeLen=len;
     for(const s of[-1,1])M(new THREE.SphereGeometry(.028,10,8),gear.gold,B.chest,s*.15,top-J.chest.y,-.04)}
-  g.scale.setScalar(o.scale??1);
+  g.scale.setScalar(o.scale??1);g.userData.actor=true;
   animate(h,1,0,null,false,0);
   return h;
 }
@@ -362,6 +423,21 @@ const HOLD={
  juggle:P({hp:[0,-.9,.2,0],ch:[-.3,0],hd:[-.4,0],aR:[-.9,.3,-.2],fR:[-.8,.5,0],aL:[.9,.3,-.2],fL:[.8,.5,0],lR:[-.2,-.5,.85],sR:[-.1,-.9,-.3],lL:[.2,-.8,.5],sL:[.1,-.8,-.6]}),
  down:P({hp:[0,0,0,0],hd:[-.2,.4],aR:[-.95,-.3,0],fR:[-.9,0,.4],aL:[.95,-.3,0],fL:[.7,-.6,.3],w:[-1,0,.2]}),
 };
+const osc=(t,f,p=0)=>Math.sin(t*f+p);
+const SIT={lR:[-.16,-.06,1],sR:[-.08,-1,.05],lL:[.16,-.06,1],sL:[.08,-1,.05]};
+const LIFE={
+ sit:t=>P({hp:[0,-.04,0,0],ch:[.04+osc(t,1.3)*.02,osc(t,.37)*.2],hd:[.05+osc(t,.8)*.08,osc(t,.51)*.55],aR:[-.22,-.85,.42],fR:[-.05,-.35,.95],aL:[.22,-.85,.42],fL:[.05,-.35,.95],...SIT}),
+ eat:t=>P({hd:[.1,osc(t,.4)*.3],aR:[-.25,-.7,.55],fR:[.35,.35+Math.max(0,osc(t,2))*.5,.55],aL:[.22,-.85,.42],fL:[0,-.3,1],...SIT}),
+ work:t=>P({hp:[.16,.34,0,0],sp:[.2,0],hd:[.2,osc(t,.6)*.15],aR:[-.25,-.55,.8],fR:[0,-.25+osc(t,6)*.55,1],aL:[.3,-.8,.55],fL:[-.1,-.7,.7],lR:[-.15,-1,-.2],sR:[-.08,-1,-.25],lL:[.15,-.9,.45],sL:[.06,-1,-.1]}),
+ kneel:t=>P({hp:[.45,.25,0,0],hd:[.35+osc(t,.7)*.08,osc(t,.3)*.1],aR:[-.2,-.7,.7],fR:[.15+osc(t,4)*.2,-.6,.8],aL:[.2,-.7,.7],fL:[-.15,-.6+osc(t,4,2)*.2,.8],lR:[-.12,-1,.1],sR:[-.08,-.12,-1],lL:[.14,-.35,.92],sL:[.06,-1,-.05]}),
+ talk:t=>P({ch:[0,osc(t,.9)*.12],hd:[osc(t,2.3)*.09,osc(t,1.1)*.18],aR:[-.38,-.75,.45],fR:[-.1+osc(t,2.6)*.3,.1+osc(t,3.4)*.35,.85],aL:[.34,-.95,.1],fL:[.15,-.6+Math.max(0,osc(t,1.7))*.7,.55]}),
+ argue:t=>P({hp:[.03,.12,0,0],ch:[.08,osc(t,2.1)*.2],hd:[-.08+osc(t,5)*.08,osc(t,3)*.2],aR:[-.55,-.35,.75],fR:[-.1,.45+osc(t,7)*.4,.8],aL:[.55,-.35+osc(t,4)*.3,.7],fL:[.1,.3,.9]}),
+ wave:t=>P({hd:[-.05,0],aR:[-.8,.35,.35],fR:[-.25+osc(t,9)*.5,.95,.2]}),
+ point:t=>P({hd:[0,-.2],aR:[-.35,.12,.93],fR:[-.25,.1+osc(t,3)*.06,.96]}),
+ cheer:t=>P({hp:[-.04*Math.abs(osc(t,7)),-.05,0,0],hd:[-.3,0],aR:[-.45,.85+osc(t,7)*.12,.2],fR:[-.2+osc(t,7)*.25,1,.1],aL:[.45,.85+osc(t,7,2)*.12,.2],fL:[.2+osc(t,7,2)*.25,1,.1]}),
+ pray:t=>P({hd:[.3,0],ch:[.05+osc(t,1)*.03,0],aR:[-.5,.15,.75],fR:[-.3,.85,.45],aL:[.5,.15,.75],fL:[.3,.85,.45]}),
+ look:t=>P({hp:[.02,.02,osc(t,.5)*.12,osc(t,.8)*.02],ch:[0,osc(t,.55)*.22],hd:[-.08+osc(t,.9)*.1,osc(t,.7)*.7]}),
+};
 const VEC=['aR','fR','w','aL','fL','lR','sR','lL','sL'],NUM=['hp','sp','ch','hd'];
 const mix=(a,b,t)=>{const o={};for(const k of NUM)o[k]=a[k].map((v,i)=>v+(b[k][i]-v)*t);for(const k of VEC)o[k]=a[k].map((v,i)=>v+(b[k][i]-v)*t);return o};
 function sample(keys,t){let i=0;while(i<keys.length-2&&t>keys[i+1][0])i++;const [a,pa]=keys[i],[b,pb]=keys[i+1];return mix(pa,pb,smooth((t-a)/(b-a||1)))}
@@ -379,7 +455,7 @@ function target(h,p,key,bone,rate){
   const q=h.cur[key]||(h.cur[key]=bone.quaternion);q.slerp(p,rate);
 }
 export function animate(h,dt,speed,act,air,time){
-  const {B,J,d0}=h;
+  const {B,J,d0}=h;h.ticks=(h.ticks||0)+1;
   h.motionSpeed=(h.motionSpeed??speed)+(speed-(h.motionSpeed??speed))*(1-Math.exp(-dt*12));
   speed=h.motionSpeed;
   if(speed<.025)speed=0;
@@ -389,7 +465,8 @@ export function animate(h,dt,speed,act,air,time){
   if(speed>.05)pose=walkPose(h,speed,false);else{pose=fight?STANCE:IDLE;const br=Math.sin(time*1.9)*.5+.5;pose=P({ch:[pose.ch[0]-br*.03,pose.ch[1]],aR:[pose.aR[0]-br*.02,pose.aR[1],pose.aR[2]],aL:[pose.aL[0]+br*.02,pose.aL[1],pose.aL[2]]},pose)}
   if(air)pose=HOLD.air;
   if(h.horn)h.horn.visible=!!(act&&act.name==='blow');
-  if(act){const t=Math.min(1,act.t),n=act.name;rate=32;
+  if(act&&LIFE[act.name]){pose=LIFE[act.name](act.t);rate=7}
+  else if(act){const t=Math.min(1,act.t),n=act.name;rate=32;
     if(n==='light')pose=sample(MOVES['light'+act.idx],t);
     else if(MOVES[n])pose=sample(MOVES[n],t);
     else if(n==='wind')pose=mix(STANCE,h.o.spear?thrustBack:MOVES.heavy[1][1],smooth(t*1.6));

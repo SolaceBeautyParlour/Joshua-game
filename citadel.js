@@ -81,7 +81,16 @@ function thin(g,cell){const p=g.attributes.position;if(p.count<4500)return g;con
   const out=new THREE.BufferGeometry();for(const [name,at0] of Object.entries(g.attributes)){const n=at0.itemSize,arr=new at0.array.constructor(keep.length/2*n);
     for(let v=0;v<keep.length;v+=2){const src=name==='position'?keep[v+1]:keep[v];for(let c=0;c<n;c++)arr[v/2*n+c]=at0.array[src*n+c]}out.setAttribute(name,new THREE.BufferAttribute(arr,n,at0.normalized))}
   g.dispose();return out}
-function crowd(parent,parts,spots){const d=new THREE.Object3D();for(const {geo,mat} of parts){const im=new THREE.InstancedMesh(geo,mat,spots.length);
+/* Ranks are instanced, so they shift their weight on the GPU, each soldier out of step with the next. */
+const swayTime={value:0},swayed=new Map();
+function swaying(mat){let m=swayed.get(mat);if(m)return m;m=mat.clone();m.onBeforeCompile=sh=>{sh.uniforms.uSway=swayTime;
+  sh.vertexShader='uniform float uSway;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  float ph=instanceMatrix[3].x*1.7+instanceMatrix[3].z*2.3,up=max(0.,position.y-.9);
+  transformed.x+=sin(uSway*(.9+fract(ph)*.7)+ph)*.07*up;
+  transformed.z+=sin(uSway*.63+ph*1.9)*.05*up;
+  transformed.y+=max(0.,sin(uSway*.31+ph*3.1)-.93)*1.6*up;`)};
+  m.customProgramCacheKey=()=>'sway';swayed.set(mat,m);return m}
+function crowd(parent,parts,spots,log){if(log)for(const s of spots)if(!s.y)log.push({x:s.x,z:s.z,r:.4});const d=new THREE.Object3D();for(const {geo,mat} of parts){const im=new THREE.InstancedMesh(geo,swaying(mat),spots.length);im.userData.noCollide=true;
   spots.forEach((s,i)=>{d.position.set(s.x,s.y||0,s.z);d.rotation.set(0,s.ry||0,0);d.scale.setScalar(s.s||1);d.updateMatrix();im.setMatrixAt(i,d.matrix)});im.castShadow=false;im.frustumCulled=false;im.userData.gfx=true;parent.add(im)}}
 
 const FOE={variant:'soldier',skin:0x9a6846,tunic:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:0x140c08,shield:0x54504e,spear:true};
@@ -90,24 +99,25 @@ const FRIEND={variant:'soldier',skin:0xa57250,tunic:0xd9ccae,armor:0x7a5530,sash
 export function createJericho(scene,WALL,RAHAB){
   const city=citadel();city.position.z=-42;scene.add(city);
   const works=ringworks(WALL,RAHAB),ring=new THREE.Group();works.forEach(w=>ring.add(w.g));scene.add(ring);
-  const armies=new THREE.Group();scene.add(armies);let built=null;
-  function buildArmies(n){built=n;armies.clear();if(!n)return;seed=909;
+  const armies=new THREE.Group();scene.add(armies);let built=null;const spots=[];
+  function buildArmies(n){built=n;armies.clear();spots.length=0;if(!n)return;seed=909;
     const poses=['fight','raise','idle'];
     poses.forEach((pose,k)=>{const foes=[],top=[];
       for(let i=k;i<n;i+=3){const col=i%16,row=(i/16)|0;foes.push({x:(col-7.5)*2.5+rr(-.7,.7)+(col<8?-3:3),z:-24.5-row*3+rr(-.8,.8),ry:rr(-.35,.35),s:rr(.96,1.06)})}
       for(let i=k;i<(n>30?24:12);i+=3){const s=i%2?1:-1;top.push({x:s*(14+(i>>1)*2.6),y:11.25,z:-42.3+rr(-.5,.5),ry:rr(-.2,.2)})}
-      crowd(armies,bake(FOE,pose),[...foes,...top]);
+      crowd(armies,bake(FOE,pose),[...foes,...top],spots);
       const own=[];for(let i=k;i<n*.6;i+=3){const s=i%2?1:-1;own.push({x:s*rr(19,27),z:rr(-20,34),ry:Math.PI-s*rr(.1,.6),s:rr(.96,1.05)})}
-      crowd(armies,bake(FRIEND,pose),own)});
+      crowd(armies,bake(FRIEND,pose),own,spots)});
     // standards carried by the Israelite ranks
     const b=Batch(),m=mats();for(const s of[-1,1])for(const z of[-12,8,26]){const x=s*(23+(z%3));b.add(new THREE.CylinderGeometry(.07,.09,5.4,8),m.wood,x,2.7,z);b.add(box(1.5,.1,.1),m.wood,x,5.2,z);b.add(new THREE.PlaneGeometry(1.3,2.6),m.blue,x,3.85,z+.08)}
     b.flush(armies,true)}
   let fall=0,falling=false;
   return{
     ring, // belongs to the Jericho set, so other chapters hide it
+    city, soldiers:()=>armies.visible?spots:[],
     reset(down){falling=false;fall=down?1:0;works.forEach(w=>{w.g.visible=!down;w.g.position.y=0;w.g.rotation.x=0})},
     collapse(){falling=true;fall=0},
-    update(dt,{battle,quality}){
+    update(dt,{battle,quality}){swayTime.value+=dt;
       city.visible=armies.visible=battle;
       const n=quality==='high'?48:quality==='medium'?24:0;if(battle&&built!==n)buildArmies(n);
       if(falling){fall=Math.min(1,fall+dt/4.5);works.forEach((w,i)=>{const k=Math.max(0,Math.min(1,fall*1.5-(i%4)*.12));w.g.position.y=-14*k*k;w.g.rotation.x=(i%2?.25:-.18)*k;if(k>=1)w.g.visible=false});if(fall>=1)falling=false}}}}
