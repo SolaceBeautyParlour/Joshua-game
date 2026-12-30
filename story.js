@@ -11,7 +11,7 @@ import {LORE,FLASH,chatterFor,gossipFor} from './lines.js';
 const TAU=Math.PI*2,R=Math.random,pick=a=>a[(R()*a.length)|0],$=id=>document.getElementById(id);
 const LOOK={
   man:()=>({variant:'elder',lod:true,skin:pick([0x9d6b49,0x8a5c3e,0xa87550]),tunic:pick([0xa17c55,0xc4aa79,0x847052,0x8a5a3c,0x6f7a58,0x6a5d7c]),long:true,sash:pick([0x79513a,0x2c4f8a,0x8e3a2a]),hair:pick([0x302016,0x1c100a,0x514438]),beard:R()<.7?0x302016:null}),
-  old:()=>({variant:'elder',lod:true,skin:0x96603f,tunic:pick([0xd1c3a4,0x99815f]),long:true,sash:0x66518a,hair:0xc8c0b4,beard:0xc8c0b4,longBeard:true}),
+  old:()=>({variant:'elder',lod:true,hood:pick([null,0xd9c9a4,0x9a7a5a]),skin:0x96603f,tunic:pick([0xd1c3a4,0x99815f]),long:true,sash:0x66518a,hair:0xc8c0b4,beard:0xc8c0b4,longBeard:true}),
   woman:()=>({variant:'woman',lod:true,skin:pick([0xac7652,0x9d6b49,0xb8845e]),tunic:pick([0x7a3a55,0x4e6a86,0x9a6a3a,0x5c7a5a,0xa8563a]),long:true,sash:0xc99a45,hair:pick([0x140a06,0x2a1a10]),longHair:true}),
   child:()=>({variant:'elder',lod:true,scale:.66,skin:0xa87550,tunic:pick([0xc4aa79,0x9a6a3a,0x6f7a58,0x4e6a86]),long:true,sash:0x8e3a2a,hair:0x2a1a10}),
   soldier:()=>({variant:'soldier',lod:true,skin:0xa16d4a,tunic:0xd9ccae,armor:0x7a5530,helmet:0x8a6320,sash:0x1d3a78,hair:0x241610,beard:0x241610,spear:true,shield:0x6b3a22})};

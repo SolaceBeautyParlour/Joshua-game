@@ -1,3 +1,4 @@
+import {CLIPS} from './clips.js';
 /* Characters: MakeHuman base mesh and skin weights (CC0), dressed and animated in code. */
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -75,7 +76,8 @@ const BONE=()=>Object.fromEntries(DATA.bones.map((b,i)=>[b,i]));
 
 /* Split each triangle in four and round the new points off along the surface normals (Phong tessellation).
    Edges shared with triangles that are left alone stay straight, so no cracks open. */
-const tones={};
+const tones={},cloths={};
+const cloth=c=>cloths[c]||(cloths[c]=cel({color:c,side:THREE.DoubleSide},{rim:0xffa060,power:.2,key:'cloth'}));
 const skinTone=c=>tones[c]||(tones[c]=cel({color:c,gradientMap:celSkin},{rim:0xff8a60,power:.16,key:'neck'}));
 
 function subdivide(V,tris,pick){
@@ -159,7 +161,7 @@ function outfit(o){
       /* the tunic is cut from exactly these triangles, so the skin beneath is never seen and would only show through */
       if(o.tunic!=null&&isHidden(F[f])&&isHidden(F[f+1])&&isHidden(F[f+2]))continue;
       /* the anime head brings its own face; a smooth neck (added in human) joins it to the shoulders */
-      const high=i=>(dom(i)==='neck'||dom(i)==='head')&&P[i*3+1]>neckY+.012;
+      const high=i=>P[i*3+1]>neckY-.045&&Math.abs(P[i*3])<.1;
       if(!o.plain&&high(F[f])&&high(F[f+1])&&high(F[f+2]))continue;
       if(!o.plain&&dom(F[f])==='head'&&dom(F[f+1])==='head'&&dom(F[f+2])==='head')continue;
       tris.push([0,1,2].map(k=>{const i=F[f+k];let m=map.get(i);if(m===undefined){m=V.push({p:pos(i),n:nrm(i),si:[...si.subarray(i*4,i*4+4)],sw:[...sw.subarray(i*4,i*4+4)],head:dom(i)==='head'})-1;map.set(i,m)}return m}))}
@@ -330,9 +332,21 @@ export function human(o){
   skinned(geo.skin,skinMat);skinned(geo.matte,matte);if(geo.metal)skinned(geo.metal,metal);
   if(!o.lod)for(const part of[geo.skin,geo.matte,geo.metal])if(part){const l=skinned(part,part===geo.skin?ink(.0022,J.neck.y-.075):ink());l.castShadow=l.receiveShadow=false}
   let face=null;
-  if(!o.plain){const female=o.variant==='woman',r=female?.036:o.variant==='brute'?.058:.047,y0=J.neck.y-.035,y1=J.head.y+.045,len=y1-y0;
-    const neck=M(new THREE.CylinderGeometry(r*.88,r*1.18,len,o.lod?8:20,3,true),skinTone(o.skin??0xa06c4a),B.neck,0,y0+len/2-J.neck.y,(J.head.z-J.neck.z)*.5);
-    neck.rotation.x=Math.atan2(J.head.z-J.neck.z,J.head.y-J.neck.y)*.6}
+  if(!o.plain){const female=o.variant==='woman',r=female?.04:o.variant==='brute'?.064:.053,y0=J.neck.y-.11,y1=J.head.y+.04,len=y1-y0,fz=(J.head.z-J.neck.z);
+    /* one smooth surface from inside the collar up into the jaw, flaring into the shoulders */
+    const rings=[[0,2.2],[.2,2.05],[.36,1.62],[.5,1.2],[.66,1],[.84,.96],[1,.92]].map(([v,k])=>new THREE.Vector2(r*k,v*len));
+    const g=new THREE.LatheGeometry(rings,o.lod?10:28),p=g.attributes.position;
+    for(let i=0;i<p.count;i++){const v=p.getY(i)/len;p.setZ(i,p.getZ(i)*(v<.5?.62+v*.6:.92)+fz*Math.max(0,v-.25))}
+    g.computeVertexNormals();
+    M(g,skinTone(o.skin??0xa06c4a),B.neck,0,y0-J.neck.y,.004);
+    if(o.tunic!=null&&o.armor==null&&!o.lod){
+      const pts=[];for(let i=0;i<24;i++){const a=i/24*Math.PI*2,c=Math.cos(a);pts.push(new V3(Math.sin(a)*(female?.085:.108),-.052-Math.max(0,c)*.034,c*(female?.062:.074)+.012))}
+      M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),48,.011,6,true),cloth(new C(o.sash??o.tunic).multiplyScalar(o.sash!=null?1:.7).getHex()),B.neck,0,0,0)}
+    if(o.hood){const R=new C(o.hood).getHex(),K=skull(o.variant,J),rad=K.width*.66,cy=K.eyeY+.022;
+      const top=M(new THREE.SphereGeometry(rad,24,14,0,Math.PI*2,0,Math.PI*.44),cloth(R),B.head,0,cy,.004);top.scale.set(1,1.12,1.16);top.rotation.x=-.06;
+      const drape=M(new THREE.CylinderGeometry(rad*.99,rad*1.55,.26,24,3,true,Math.PI*.38,Math.PI*1.24),cloth(R),B.head,0,cy-.115,0);drape.scale.z=1.14;
+      const band=M(new THREE.TorusGeometry(rad*.985,.008,6,32),cloth(0x6a2a1a),B.head,0,cy+rad*.25,.004);band.rotation.x=Math.PI/2-.06;band.scale.set(1,1.16,1)}
+  }
   if(o.plain){const hg=hairGeom(o);if(hg)M(hg,hairMat,B.head)}
   else{const a=animeHead(o,skull(o.variant,J));B.head.add(a.g);face=a.face}
   const near=!o.lod;
@@ -452,7 +466,24 @@ const LIFE={
 const VEC=['aR','fR','w','aL','fL','lR','sR','lL','sL'],NUM=['hp','sp','ch','hd'];
 const mix=(a,b,t)=>{const o={};for(const k of NUM)o[k]=a[k].map((v,i)=>v+(b[k][i]-v)*t);for(const k of VEC)o[k]=a[k].map((v,i)=>v+(b[k][i]-v)*t);return o};
 function sample(keys,t){let i=0;while(i<keys.length-2&&t>keys[i+1][0])i++;const [a,pa]=keys[i],[b,pb]=keys[i+1];return mix(pa,pb,smooth((t-a)/(b-a||1)))}
-function walkPose(h,speed,fight){
+/* ---------- motion clips ---------- */
+function frame(name,u){
+  const F=CLIPS[name].f,x=Math.max(0,Math.min(1,u))*(F.length-1),i=Math.min(F.length-2,x|0),a=F[i],b=F[i+1],k=x-i,v=j=>a[j]+(b[j]-a[j])*k,v3=j=>[v(j),v(j+1),v(j+2)];
+  return {hp:[v(0),v(1),v(2),v(3)],sp:[v(4),v(5)],ch:[v(6),v(7)],hd:[v(8),v(9)],aR:v3(10),fR:v3(13),w:v3(16),aL:v3(19),fL:v3(22),lR:v3(25),sR:v3(28),lL:v3(31),sL:v3(34)};
+}
+/* lay the clip's moment of impact on the moment the game deals the blow */
+const warp=(t,hit,at)=>t<at?t/at*hit:hit+(t-at)/(1-at)*(1-hit);
+const loop=(name,t)=>frame(name,(t/CLIPS[name].d)%1);
+const STRIKES={light0:['slashH',.48],light1:['slashD',.47],light2:['slice2',.52],light3:['spin',.5],light4:['chop2',.55],kick:['kick',.5],launch:['slice2',.55],heavy:['chop2',.6],dash:['stab',.45]};
+function strike(name,t){
+  const [clip,at]=STRIKES[name],p=frame(clip,warp(t,CLIPS[clip].hit,at));
+  const drive=Math.sin(Math.min(1,t/.82)*Math.PI),into=smooth((t-at+.2)/.25);
+  if(name!=='kick'){const m=mix(p,P(LUNGE,p),drive*.85);for(const k of['lR','sR','lL','sL'])p[k]=m[k];
+    p.hp=[p.hp[0]+drive*.1,p.hp[1]+into*drive*.16,p.hp[2]*(name==='light3'?1:1.5),p.hp[3]];p.ch=[p.ch[0]+into*drive*.14,p.ch[1]*1.6];p.hd=[p.hd[0]-into*drive*.14,p.hd[1]-p.ch[1]*.6]}
+  return t>.82?mix(p,STANCE,smooth((t-.82)/.18)):t<.1?mix(STANCE,p,t/.1):p;
+}
+const airborne=p=>({...p,lR:TUCK.lR,sR:TUCK.sR,lL:TUCK.lL,sL:TUCK.sL});
+function stepPose(h,speed,fight){
   const s=Math.sin(h.walk),c=Math.cos(h.walk),run=smooth((speed-.5)*2),amp=.3+.55*speed;
   const leg=(ph,side)=>{const a=Math.sin(h.walk+ph)*amp+run*.12,k=(.12+Math.max(0,Math.cos(h.walk+ph))*(0.8+run*.9));
     return [[side*.08,-Math.cos(a),Math.sin(a)],[side*.04,-Math.cos(a-k),Math.sin(a-k)]]};
@@ -460,6 +491,12 @@ function walkPose(h,speed,fight){
   return P({hp:[.03+run*.04-Math.abs(c)*.035,.05+run*.22,-s*.09,0],ch:[run*.08,s*.16],hd:[-run*.18,-s*.07],lL,sL,lR,sR,
     aL:[.3,-1,-sw],fL:[.18,-.75+run*.3,-sw*.5+.3+run*.5],
     aR:[-.34,-1,sw*.7],fR:[-.2,-.75+run*.3,.35+sw*.4+run*.3],w:[-.3,-.35,run?-.2-run*.6:.9]},fight?STANCE:IDLE);
+}
+/* walking keeps the measured step; a run takes its weight and drive from the clip while the blade trails behind */
+function walkPose(h,speed,fight){
+  const p=stepPose(h,speed,fight),run=smooth((speed-.45)*2.2);
+  if(run>0){const c=frame('run',((h.walk/(Math.PI*2))%1+1)%1),m=mix(p,c,run*.65);for(const k of['hp','sp','ch','hd','lR','sR','lL','sL','aL','fL'])p[k]=m[k]}
+  return speed<.3?mix(fight?STANCE:IDLE,p,speed/.3):p;
 }
 const q1=new Q(),q2=new Q(),qa=new Q(),qc=new Q(),e=new THREE.Euler(),d=new V3(),d2=new V3(),Z=new V3(0,0,1),Y=new V3(0,1,0),mtx=new THREE.Matrix4(),xa=new V3(),ya=new V3();
 function target(h,p,key,bone,rate){
@@ -473,25 +510,31 @@ export function animate(h,dt,speed,act,air,time){
   h.walk+=dt*(5.2+speed*6.4)*Math.min(1,speed*12);
   let pose,rate=14,spin=0,roll=0,lift=0;
   const fight=!!(act&&act.ready)||h.fight;
-  if(speed>.05)pose=walkPose(h,speed,false);else{pose=fight?STANCE:IDLE;const br=Math.sin(time*1.9)*.5+.5;pose=P({ch:[pose.ch[0]-br*.03,pose.ch[1]],aR:[pose.aR[0]-br*.02,pose.aR[1],pose.aR[2]],aL:[pose.aL[0]+br*.02,pose.aL[1],pose.aL[2]]},pose)}
+  if(speed>.05)pose=walkPose(h,speed,false);else pose=loop(fight?'ready':'idle',time+(h.phase??(h.phase=Math.random()*3)));
   if(air)pose=HOLD.air;
   if(h.horn)h.horn.visible=!!(act&&act.name==='blow');
-  if(act&&LIFE[act.name]){pose=LIFE[act.name](act.t);rate=7}
-  else if(act){const t=Math.min(1,act.t),n=act.name;rate=32;
-    if(n==='light')pose=sample(MOVES['light'+act.idx],t);
+  if(act&&act.name!=='cheer'&&LIFE[act.name]){pose=LIFE[act.name](act.t);rate=7}
+  else if(act){const t=Math.min(1,act.t),n=act.name;rate=34;if(n!=='hurt')h.hurtClip=null;
+    if(n==='light')pose=strike('light'+act.idx,t);
+    else if(STRIKES[n])pose=strike(n,t);
+    else if(n==='charge')pose=frame('chop2',smooth(t)*CLIPS.chop2.hit*.55);
+    else if(n==='air0'||n==='air1'||n==='air2')pose=airborne(strike(['light0','light1','light4'][+n[3]],t));
     else if(MOVES[n])pose=sample(MOVES[n],t);
-    else if(n==='wind')pose=mix(STANCE,h.o.spear?thrustBack:MOVES.heavy[1][1],smooth(t*1.6));
-    else if(n==='strike')pose=mix(h.o.spear?thrustBack:MOVES.heavy[1][1],h.o.spear?thrustOut:MOVES.heavy[2][1],smooth(t*2.2));
+    else if(n==='wind'){const c=h.o.spear?'stab':'slashH';pose=frame(c,smooth(t*1.5)*CLIPS[c].hit*.6)}
+    else if(n==='strike'){const c=h.o.spear?'stab':'slashH',from=CLIPS[c].hit*.6;pose=frame(c,from+smooth(t*1.4)*(1-from))}
+    else if(n==='guard'){pose=mix(loop('ready',time),frame('block',.5),.92);rate=18}
+    else if(n==='hurt'){pose=frame(h.hurtClip??(h.hurtClip=Math.random()<.5?'hitA':'hitB'),Math.min(1,t*1.4));rate=26}
+    else if(n==='cheer')pose=loop('cheer',act.t);
     else if(n==='dodge'){pose=P({...TUCK,hp:[.45,.5,0,0],aR:[-.4,-.5,.8],fR:[.1,0,1],aL:[.4,-.5,.8],fL:[-.1,0,1]},STANCE);roll=smooth(t*1.15)*Math.PI*2}
     else if(n==='slide')pose=P({hp:[.62,-.7,-.4,0],hd:[.4,.3],lL:[.1,-.25,.97],sL:[.05,-.2,.98],lR:[-.2,-.75,.6],sR:[-.1,-.2,-.98],aL:[.8,-.5,-.4],fL:[.5,-.8,-.3],w:[-.2,.1,1]},STANCE);
-    else if(n==='down'){pose=HOLD.down;roll=-smooth(t*2)*1.55;lift=-smooth(t*2)*(J.hips.y-.16);rate=12}
+    else if(n==='down'){pose=frame('death',smooth(t*1.5));rate=18}
     else if(HOLD[n]){pose=HOLD[n];rate=16;if(n==='juggle'){roll=0;rate=20}}
   }else if(fight&&speed<=.05&&!air)rate=12;
   const k=1-Math.exp(-dt*rate);
   const hp=pose.hp;h.spin=hp[2];
   e.set(hp[1],hp[2],hp[3],'YXZ');q1.setFromEuler(e);
   /* whole turns in spins are only continuous with a fast blend */
-  B.hips.quaternion.slerp(q1,act&&act.name==='light'&&act.idx===3?Math.max(k,.8):k);
+  B.hips.quaternion.slerp(q1,act&&(act.name==='light'||act.name==='air3')?Math.max(k,.75):k);
   const set2=(bone,a)=>{e.set(a[0],a[1],0,'YXZ');bone.quaternion.slerp(q1.setFromEuler(e),k)};
   set2(B.spine,pose.sp);set2(B.chest,pose.ch);set2(B.head,pose.hd);
   for(const s of['L','R']){
@@ -511,13 +554,12 @@ export function animate(h,dt,speed,act,air,time){
   let low=9;
   for(const s of['L','R']){d.copy(B['shin'+s].position).applyQuaternion(B['thigh'+s].quaternion);d2.copy(B['foot'+s].position).applyQuaternion(q1.copy(B['thigh'+s].quaternion).multiply(B['shin'+s].quaternion));
     d.add(d2).add(B['thigh'+s].position).applyQuaternion(B.hips.quaternion);low=Math.min(low,d.y)}
-  let y=air||(act&&(act.name==='down'||act.name==='dodge'||act.name==='juggle'))?J.hips.y-hp[0]:J.footL.y-low;
+  let y=air||(act&&(act.name==='down'||act.name==='dodge'||act.name==='juggle'))?J.hips.y-hp[0]*(act&&act.name==='down'?J.hips.y/.9:1):J.footL.y-low;
   if(!air&&act&&act.name==='light'&&act.idx===4)y+=Math.max(0,-hp[0]);
-  y=Math.max(y,.3);
+  y=Math.max(y,act&&act.name==='down'?.17:.3);
   B.hips.position.y+=(y+lift-B.hips.position.y)*Math.min(1,k*1.6);
   if(roll&&act&&act.name==='dodge'){const c=.6;h.body.rotation.set(roll,0,0);h.body.position.set(0,c-c*Math.cos(roll),-c*Math.sin(roll))}
-  else if(act&&act.name==='down'){h.body.rotation.set(0,0,0);B.hips.rotation.x=roll;h.body.position.set(0,0,0)}
-  else{h.body.rotation.set(0,0,0);h.body.position.set(0,0,0)}
+    else{h.body.rotation.set(0,0,0);h.body.position.set(0,0,0)}
   if(h.cape){const p=h.cape.geometry.attributes.position,L=h.capeLen;h.flow=(h.flow??0)+((Math.min(1,speed+(air?.8:0)+(act&&act.name==='light'?.5:0)))-(h.flow??0))*Math.min(1,dt*5);if(h.o.capeW)h.flow=Math.max(h.flow,.28);
     for(let i=0;i<p.count;i++){const x=h.capeX[i],yy=p.getY(i),dd=-yy/L;
       if(h.o.capeW)p.setX(i,x+dd*dd*(.24+h.flow*.16+Math.sin(time*2.3+dd*3)*.035));

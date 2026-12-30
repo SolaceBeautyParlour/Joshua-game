@@ -6,7 +6,7 @@ const LOOK={
   Joshua:{variant:'hero',skin:0xa26b48,tunic:0x1f3a70,armor:0x9a6c2c,greaves:0xa87a34,sash:0x8e1f2b,cape:0x8e1520,hair:0x1c100a,beard:0x1c100a,longHair:true},
   Caleb:{variant:'brute',skin:0x8e5a3c,tunic:0x5a3b1e,armor:0x6a5a44,greaves:0x6a5a44,cape:0x2f4a2a,hair:0x3a2a1e,beard:0x5a4a3a,longBeard:true},
   Moses:{variant:'elder',skin:0x9d6b49,tunic:0xe8ddc2,long:true,sash:0x8e1f2b,cape:0x6a2420,hair:0xd4cbbe,beard:0xd4cbbe,longBeard:true},
-  Elder:{variant:'elder',skin:0x996b4b,tunic:0x8a7859,long:true,sash:0x66518a,hair:0x9a9086,beard:0x9a9086,longBeard:true},
+  Elder:{variant:'elder',hood:0xd9c9a4,skin:0x996b4b,tunic:0x8a7859,long:true,sash:0x66518a,hair:0x9a9086,beard:0x9a9086,longBeard:true},
   Priest:{variant:'elder',skin:0x9d6b49,tunic:0xe2d6b9,long:true,sash:0x536c79,hair:0x302016,beard:0x302016},
   Scout:{variant:'soldier',skin:0x986447,tunic:0x6a5a34,sash:0x80583c,hair:0x2a1a10,beard:0x2a1a10},
   Envoy:{variant:'elder',skin:0x8a5c3e,tunic:0x827055,long:true,sash:0x875b37,hair:0x544333,beard:0x675447},

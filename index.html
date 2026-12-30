@@ -159,6 +159,7 @@ import {createLife} from './life.js';
 import {createStory} from './story.js';
 import {createCombat} from './combat.js';
 import {createFilm} from './film.js';
+import {createEncounters} from './encounters.js';
 import {SCENES} from './script.js';
 const $=id=>document.getElementById(id), R=Math.random, TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -496,7 +497,8 @@ function hudMode(m){ /* none | march | battle */
   $('joy').classList.toggle('hide',m==='none');$('hpw').classList.toggle('hide',m!=='battle');$('pauseB').classList.toggle('hide',phase==='menu');
   $('btns').classList.toggle('hide',m!=='battle');document.body.classList.toggle('cine',m==='none'&&phase!=='menu');
   if(m!=='battle'){$('boss').classList.add('hide');$('combo').textContent=''}}
-function clearEnemies(){winT=0;beacon.visible=false;combat.clear();clearArrows();P.chase=null;for(const e of enemies)scene.remove(e.h.g,e.tell);enemies.length=0;boss=null}
+let encounters=null;
+function clearEnemies(){encounters&&encounters.abort();winT=0;beacon.visible=false;combat.clear();clearArrows();P.chase=null;for(const e of enemies)scene.remove(e.h.g,e.tell);enemies.length=0;boss=null}
 function resetPlayer(x,z,face){nav.forget(P.pos);P.pos.set(x,0,z);Object.assign(P,{counterT:0,sprintT:0,airN:0,y:0,vy:0,face,hp:100,st:100,act:null,inv:1,focus:0,shield:0,combo:0,lock:null,queued:false,stun:0});for(const k in P.cd)P.cd[k]=0;camYaw=face;camPitch=.13;hero.g.position.copy(P.pos);hero.g.rotation.y=face}
 
 /* ---------- phases ---------- */
@@ -612,20 +614,20 @@ function defeat(){
 }
 
 /* ---------- enemies ---------- */
-function spawn(x,z,isBoss){
+function spawn(x,z,isBoss,look){
   const style=isBoss&&gameMode==='campaign'?bossStyles[campaign.id]:null;
   const spot=nav.open(x,z,isBoss?.9:.55);x=spot.x;z=spot.z;
   const role=isBoss||gameMode==='training'?null:['blade','shield','blade','archer','blade','shield'][spawnCount++%6];
-  const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{})}
+  const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{}),...look}
     :{variant:'soldier',lod:true,skin:R()<.5?0x8a5838:0x9c6a48,tunic:role==='archer'?0x54603a:role==='blade'?0x6a3428:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:R()<.6?0x140c08:null,
-      ...(role==='shield'?{spear:true,shield:0x54504e}:role==='blade'?{sword:0x9aa0aa,swordLen:.8,swordW:.035}:{})});
+      ...(role==='shield'?{spear:true,shield:0x54504e}:role==='blade'?{sword:0x9aa0aa,swordLen:.8,swordW:.035}:{}),...look});
   h.fight=true;if(role==='shield'&&h.shield)h.shield.scale.multiplyScalar(1.45);if(role==='archer')h.B.handL.add(bow());
   h.g.position.set(x,0,z);scene.add(h.g);
   const tell=new THREE.Mesh(new THREE.RingGeometry(.8,1,32),new THREE.MeshBasicMaterial({color:0xff3020,transparent:true,opacity:.8,side:THREE.DoubleSide}));
   tell.rotation.x=-Math.PI/2;tell.visible=false;scene.add(tell);
   const e={h,tell,boss:!!isBoss,hp:isBoss?1100:65,max:isBoss?1100:65,state:'chase',t:0,cool:1+R()*1.5,r:isBoss?1.1:.55,ph:1,atk:'swing',dir:new THREE.Vector3(),dead:0,kb:new THREE.Vector3()};
   e.role=role;e.guards=0;enemies.push(e);burst(x,1,z,0xd8c49a,10,4);
-  if(isBoss){combat.title(style?style[0]:'Captain of the Guard',style?'Commander':'Captain of the King’s Guard, an invented character',2.8)}
+  if(isBoss){combat.title(look?look.title:style?style[0]:'Captain of the Guard',look?'Champion, an invented character':style?'Commander':'Captain of the King’s Guard, an invented character',2.8)}
   return e;
 }
 function setState(e,s,t){e.state=s;e.t=0;e.dur=t}
@@ -724,6 +726,7 @@ function updateEnemy(e,dt){
       cap(ph===2?'Phase 2: he leaps and calls his guards. Dodge out of the red circle.':'Phase 3: he charges. Dodge sideways, then punish him.',4);
       if(ph===2){const n=e.style===12?4:e.style===1?3:2;for(let i=0;i<n;i++){const a=i*TAU/n;spawn(p.x+Math.sin(a)*9,p.z+Math.cos(a)*9)}}
       if(ph===3){sun.intensity=1.8;scene.fog.color.set(0x6a3030);skyU.top.value.set(0x354568);skyU.hor.value.set(0xe1aa83)}}}
+  if(encounters&&encounters.drive(e,dt))return;
   if(e.boss&&bossTechnique(e,dt,d,toP))return;
   if(e.role==='archer'&&e.state==='chase'&&d>3.5&&d<14&&nav.sight(p,P.pos)){
     turn(8);if(e.cool<=0&&!enemies.some(o=>o!==e&&o.state==='aim')){e.atk='shoot';setState(e,'aim',.95);tone(520,.2,'sine',.08,200)}
@@ -1020,6 +1023,9 @@ film=createFilm({view,cam,hero,caleb,nav,scene,combat,time:()=>time,paused:()=>p
   clearStage:(c,r)=>{const hid=[];for(const h of chapterCast.concat(life.agents.map(a=>a.h))){if(h?.g.visible&&Math.hypot(h.g.position.x-c.x,h.g.position.z-c.z)<r){h.g.visible=false;hid.push(h.g)}}return()=>{for(const g of hid)g.visible=true}}});
 const beacon=new THREE.Mesh(cyl(.5,.5,14,12),new THREE.MeshBasicMaterial({color:0x70ff90,transparent:true,opacity:.3,depthWrite:false}));
 beacon.position.copy(rahab.g.position).setY(7);beacon.visible=false;scene.add(beacon);
+encounters=createEncounters({scene,spawn,enemies,nav,P,obj,cap,combat,beacon,hudMode,clearEnemies,resetPlayer,caleb,hero,view,horn,tone,burst,human,animate,angDiff,collide,
+  setSeq:v=>{seq=v},now:()=>time,
+  fail:(why,retry)=>{hudMode('none');obj('');menu(`<h2>Objective failed</h2><p>${why}</p><p>A gameplay retry, not part of the biblical account.</p>`,[['Retry',()=>{close();phase='battle';retry()}],['Main menu',mainMenu]])}});
 
 /* ---------- camera ---------- */
 const look=new THREE.Vector3();
@@ -1908,6 +1914,7 @@ function enrichLandscape(root,id){
 let jerichoDecor=null;
 function dressJericho(){if(jerichoDecor)return;jerichoDecor=new THREE.Group();scene.add(jerichoDecor);jerichoWorld.push(jerichoDecor);for(const o of jerichoWorld)if(o.isInstancedMesh&&o.geometry.type==='ConeGeometry'&&o.count===46)o.visible=false,o.scale.setScalar(0);GFX.dress(jerichoDecor,6);}
 function startChapter(id,stage=0){
+  if(!stage)encounters.reset(id);
   if(id===10&&!stage)ui.splash('gibeon','',4.5);else ui.hideSplash();
  aiClear();
  clearRahab();
@@ -2161,6 +2168,7 @@ function beginMission(intro=false){
 }
 function activateMission(){
  const m=director;if(!m)return;
+ if(encounters.begin(campaign.id,campaign.stage,activateMission))return;
  if(campaign.id===5&&campaign.stage===7&&jordan){jordan.ark.visible=true;}
  
  if(campaign.id===4){
@@ -2207,6 +2215,7 @@ function updateCampaign(dt){
    if(raised){P.st=Math.min(100,P.st+dt*2);P.cg=Math.min(100,P.cg+dt*.6);}
  }
  for(const e of [...enemies])updateEnemy(e,dt);if(P.hp<=0)return;
+ if(encounters.active){encounters.update(dt);campaignHud();return;}
  if(rephScene()&&campaign.stage>=4&&campaign.stage<=5)for(let i=0;i<Math.min(3,chapterCast.length);i++){const a=life.agents.find(o=>o.h===chapterCast[i]);if(a)a.scripted={name:(i===0&&campaign.stage===4&&rephSupport%18>=11&&rephWave<2)?'guard':'raise',t:1};}
  if(director&&(director[0]==='walk'||director[0]==='talk'||director[0]==='water')&&(beacon.visible||(campaign.id===11&&southFight===1)||(campaign.id===12&&northPhase===1))){if(routeTick(dt,director))return;}
  if(director&&(director[0]==='fight'||director[0]==='boss')&&!enemies.some(e=>!e.dead)){
@@ -2214,6 +2223,9 @@ function updateCampaign(dt){
   if(campaign.id===7&&campaign.stage===7){cap('Ai is taken. The defenders are defeated.',3);}
   advanceMission();return;
  }
+ campaignHud();
+}
+function campaignHud(){
  $('hp').firstChild.style.width=P.hp+'%';$('st').firstChild.style.width=P.st+'%';$('cg').firstChild.style.width=P.cg+'%';
  $('hpNum').textContent=Math.ceil(P.hp)+'/100';$('stNum').textContent=Math.round(P.st)+'/100';$('cgNum').textContent=Math.round(P.cg)+'/100';
  const target=nearest(40);$('boss').classList.toggle('hide',!target);if(target){$('bname').textContent=target.boss?(target.title||'Commander'):'Opponent';$('enemyNum').textContent=Math.ceil(target.hp)+'/'+target.max;$('bhp').style.width=clamp(target.hp/target.max*100,0,100)+'%';}
@@ -2350,7 +2362,7 @@ function frame(now){
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('menu').classList.contains('hide'))pause()});
 
 // The chapter scripts below are classic scripts: give them live access to what they use.
-Object.defineProperties(window,{preSplice:{configurable:true,get:()=>preSplice},P:{configurable:true,get:()=>P},TAU:{configurable:true,get:()=>TAU},THREE:{configurable:true,get:()=>THREE},advanceMission:{configurable:true,get:()=>advanceMission},animate:{configurable:true,get:()=>animate},box:{configurable:true,get:()=>box},campaign:{configurable:true,get:()=>campaign,set:v=>{campaign=v}},chapterCast:{configurable:true,get:()=>chapterCast,set:v=>{chapterCast=v}},chapterObstacles:{configurable:true,get:()=>chapterObstacles,set:v=>{chapterObstacles=v}},chapterRoot:{configurable:true,get:()=>chapterRoot},clamp:{configurable:true,get:()=>clamp},cyl:{configurable:true,get:()=>cyl},far:{configurable:true,get:()=>far},ground:{configurable:true,get:()=>ground},hero:{configurable:true,get:()=>hero},human:{configurable:true,get:()=>human},mesh:{configurable:true,get:()=>mesh},obj:{configurable:true,get:()=>obj},palms:{configurable:true,get:()=>palms},routeClear:{configurable:true,get:()=>routeClear},routeHold:{configurable:true,get:()=>routeHold,set:v=>{routeHold=v}},routeMark:{configurable:true,get:()=>routeMark},routePoints:{configurable:true,get:()=>routePoints,set:v=>{routePoints=v}},routeStep:{configurable:true,get:()=>routeStep,set:v=>{routeStep=v}},time:{configurable:true,get:()=>time,set:v=>{time=v}},view:{configurable:true,get:()=>view}});
+Object.defineProperties(window,{encounters:{configurable:true,get:()=>encounters},preSplice:{configurable:true,get:()=>preSplice},P:{configurable:true,get:()=>P},TAU:{configurable:true,get:()=>TAU},THREE:{configurable:true,get:()=>THREE},advanceMission:{configurable:true,get:()=>advanceMission},animate:{configurable:true,get:()=>animate},box:{configurable:true,get:()=>box},campaign:{configurable:true,get:()=>campaign,set:v=>{campaign=v}},chapterCast:{configurable:true,get:()=>chapterCast,set:v=>{chapterCast=v}},chapterObstacles:{configurable:true,get:()=>chapterObstacles,set:v=>{chapterObstacles=v}},chapterRoot:{configurable:true,get:()=>chapterRoot},clamp:{configurable:true,get:()=>clamp},cyl:{configurable:true,get:()=>cyl},far:{configurable:true,get:()=>far},ground:{configurable:true,get:()=>ground},hero:{configurable:true,get:()=>hero},human:{configurable:true,get:()=>human},mesh:{configurable:true,get:()=>mesh},obj:{configurable:true,get:()=>obj},palms:{configurable:true,get:()=>palms},routeClear:{configurable:true,get:()=>routeClear},routeHold:{configurable:true,get:()=>routeHold,set:v=>{routeHold=v}},routeMark:{configurable:true,get:()=>routeMark},routePoints:{configurable:true,get:()=>routePoints,set:v=>{routePoints=v}},routeStep:{configurable:true,get:()=>routeStep,set:v=>{routeStep=v}},time:{configurable:true,get:()=>time,set:v=>{time=v}},view:{configurable:true,get:()=>view}});
 story=createStory({life,nav,scene,store,menu,cap,input,P,enemies,chapterRoot,
   mode:()=>gameMode,phase:()=>phase,campaign:()=>campaign,cast:()=>chapterCast,castNames:id=>chapterThemes[id]?.cast||[],
   cinematic:()=>!!(seq||sceneShot),paused:()=>paused,rebuild:navRebuild,sound:()=>horn(.5),

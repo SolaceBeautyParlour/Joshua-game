@@ -1,3 +1,16 @@
+JOSHUA - BATTLES, FACES AND ANIMATION UPDATE
+Upload every file in this package together, including the two new ones:
+encounters.js and clips.js. Replace the old files.
+
+- 17 skirmishes in chapters 2, 3, 4, 5, 8, 9, 13 and 14: ambushes, defending
+  supplies, escorts, rescuing captives, stopping runners, holding ground and
+  champion duels. These are invented for the game, not biblical events.
+- Faces: reshaped features, fitted beards, age lines, cleaner necks and hoods.
+- Animation: motion clips from KayKit Character Pack: Adventurers by Kay
+  Lousberg (CC0), adapted to the game's characters.
+
+---------------------------------------------------------------------------
+
 JOSHUA – THE PROMISED LAND | Chapter 1: Rephidim
 
 Story basis: Exodus 17:1–16; Deuteronomy 25:17–19 provides additional context.
