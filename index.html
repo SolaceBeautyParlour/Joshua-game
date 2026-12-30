@@ -157,6 +157,9 @@ import {createUI} from './ui.js';
 import {createNav} from './nav.js';
 import {createLife} from './life.js';
 import {createStory} from './story.js';
+import {createCombat} from './combat.js';
+import {createFilm} from './film.js';
+import {SCENES} from './script.js';
 const $=id=>document.getElementById(id), R=Math.random, TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const angDiff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
@@ -493,11 +496,15 @@ function hudMode(m){ /* none | march | battle */
   $('joy').classList.toggle('hide',m==='none');$('hpw').classList.toggle('hide',m!=='battle');$('pauseB').classList.toggle('hide',phase==='menu');
   $('btns').classList.toggle('hide',m!=='battle');document.body.classList.toggle('cine',m==='none'&&phase!=='menu');
   if(m!=='battle'){$('boss').classList.add('hide');$('combo').textContent=''}}
-function clearEnemies(){winT=0;beacon.visible=false;for(const e of enemies)scene.remove(e.h.g,e.tell);enemies.length=0;boss=null}
+function clearEnemies(){winT=0;beacon.visible=false;combat.clear();clearArrows();P.chase=null;for(const e of enemies)scene.remove(e.h.g,e.tell);enemies.length=0;boss=null}
 function resetPlayer(x,z,face){nav.forget(P.pos);P.pos.set(x,0,z);Object.assign(P,{counterT:0,sprintT:0,airN:0,y:0,vy:0,face,hp:100,st:100,act:null,inv:1,focus:0,shield:0,combo:0,lock:null,queued:false,stun:0});for(const k in P.cd)P.cd[k]=0;camYaw=face;camPitch=.13;hero.g.position.copy(P.pos);hero.g.rotation.y=face}
 
 /* ---------- phases ---------- */
 function startOpening(){
+  startOpening_();const first=seq;seq=null;cap('',.1);ui.hideSplash();
+  story_(6,'open',()=>{hudMode('none');ui.splash('jericho','',4.5);seq=first});
+}
+function startOpening_(){
   dressJericho();
   restoreJericho();clearRescue();gameMode='story';
   phase='opening';paused=false;clearEnemies();resetWall(false);setSky(1);resetPlayer(0,44,Math.PI/2);
@@ -579,7 +586,7 @@ function startBoss(){
   phase='battle';seq=null;paused=false;big();clearEnemies();resetWall(true);procession.visible=false;rahab.g.visible=false;setSky(.95);
   if(gameMode==='story')checkpoint('boss');resetPlayer(0,10,Math.PI);caleb.g.position.set(3,0,11);wave=3;hudMode('battle');
   boss=spawn(0,-10,true);P.lock=boss;obj('Defeat the Captain of the Guard');
-  cap('Captain of the King’s Guard (an invented character)',4);horn(2);
+  cap('',.1);$('cap').style.opacity=0;horn(2);
   const b=boss;hudMode('none');
   seq={t:0,run(dt){this.t+=dt;animate(b.h,dt,0,{name:this.t>1?'raise':'guard',t:0},false,time);const t=this.t;view(2.5-t,2.6,-10+6-t*.6,0,2.4,-10);
     if(t>3){seq=null;hudMode('battle');$('boss').classList.remove('hide');$('bname').textContent='Captain of the Guard'}}};
@@ -588,7 +595,7 @@ function victory(){
   phase='done';hudMode('none');obj('');
   seq={t:0,run(dt){this.t+=dt;animate(hero,dt,0,{name:'raise',t:0},false,time);const p=hero.g.position,a=this.t*.4;
     view(p.x+Math.sin(a)*5,2.6,p.z+Math.cos(a)*5,p.x,1.6,p.z);
-    if(this.t>5){seq=null;results()}}};
+    if(this.t>5){seq=null;story_(6,'close',results)}}};
   cap('“And Joshua saved Rahab the harlot alive, and her father’s household…” (6:25)',5);
   if(gameMode==='story'){story.chapterDone(6);unlockChapter(7);save={version:4,phase:'campaign',chapter:7,stage:0,stats:{...stats}};store.set('joshua.save',save);}
 }
@@ -608,30 +615,65 @@ function defeat(){
 function spawn(x,z,isBoss){
   const style=isBoss&&gameMode==='campaign'?bossStyles[campaign.id]:null;
   const spot=nav.open(x,z,isBoss?.9:.55);x=spot.x;z=spot.z;
+  const role=isBoss||gameMode==='training'?null:['blade','shield','blade','archer','blade','shield'][spawnCount++%6];
   const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{})}
-    :{variant:'soldier',lod:true,skin:R()<.5?0x8a5838:0x9c6a48,tunic:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:R()<.6?0x140c08:null,spear:true,shield:0x54504e});
-  h.fight=true;
+    :{variant:'soldier',lod:true,skin:R()<.5?0x8a5838:0x9c6a48,tunic:role==='archer'?0x54603a:role==='blade'?0x6a3428:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:R()<.6?0x140c08:null,
+      ...(role==='shield'?{spear:true,shield:0x54504e}:role==='blade'?{sword:0x9aa0aa,swordLen:.8,swordW:.035}:{})});
+  h.fight=true;if(role==='shield'&&h.shield)h.shield.scale.multiplyScalar(1.45);if(role==='archer')h.B.handL.add(bow());
   h.g.position.set(x,0,z);scene.add(h.g);
   const tell=new THREE.Mesh(new THREE.RingGeometry(.8,1,32),new THREE.MeshBasicMaterial({color:0xff3020,transparent:true,opacity:.8,side:THREE.DoubleSide}));
   tell.rotation.x=-Math.PI/2;tell.visible=false;scene.add(tell);
   const e={h,tell,boss:!!isBoss,hp:isBoss?1100:65,max:isBoss?1100:65,state:'chase',t:0,cool:1+R()*1.5,r:isBoss?1.1:.55,ph:1,atk:'swing',dir:new THREE.Vector3(),dead:0,kb:new THREE.Vector3()};
-  enemies.push(e);burst(x,1,z,0xd8c49a,10,4);return e;
+  e.role=role;e.guards=0;enemies.push(e);burst(x,1,z,0xd8c49a,10,4);
+  if(isBoss){combat.title(style?style[0]:'Captain of the Guard',style?'Commander':'Captain of the King’s Guard, an invented character',2.8)}
+  return e;
 }
 function setState(e,s,t){e.state=s;e.t=0;e.dur=t}
+let spawnCount=0;const arrows=[];
+const arrowGeo=new THREE.CylinderGeometry(.025,.025,.9,5).rotateX(Math.PI/2),arrowMat=new THREE.MeshBasicMaterial({color:0x2a1a0c});
+function bow(){const g=new THREE.Group(),m=new THREE.Mesh(new THREE.TorusGeometry(.5,.018,5,20,Math.PI*1.1),new THREE.MeshToonMaterial({color:0x6b4422}));
+  m.rotation.z=-Math.PI*.55;g.add(m);const string=new THREE.Mesh(new THREE.CylinderGeometry(.003,.003,.99,4),arrowMat);string.position.x=-.08;g.add(string);g.position.set(0,-.05,.02);g.rotation.y=Math.PI/2;return g}
+function loose(e){const p=e.h.g.position,m=new THREE.Mesh(arrowGeo,arrowMat),lead=.12;
+  const tx=P.pos.x+(input.x||input.z?moveVec().x*7*lead:0),tz=P.pos.z+(input.x||input.z?moveVec().z*7*lead:0),dx=tx-p.x,dz=tz-p.z,d=Math.hypot(dx,dz)||1;
+  m.position.set(p.x+dx/d*.6,1.35,p.z+dz/d*.6);m.rotation.y=Math.atan2(dx,dz);scene.add(m);arrows.push({m,e,vx:dx/d*17,vz:dz/d*17,t:0});noise(.15,4200,.14)}
+function updateArrows(dt){for(let i=arrows.length-1;i>=0;i--){const a=arrows[i],p=a.m.position;a.t+=dt;let gone=a.t>1.6;
+    for(let s=0;s<3&&!gone;s++){p.x+=a.vx*dt/3;p.z+=a.vz*dt/3;
+      if(Math.hypot(p.x-P.pos.x,p.z-P.pos.z)<.55&&P.y<1.5){damagePlayer(a.e,7);gone=true}else if(nav.hits(p.x,p.z,.05))gone=true}
+    if(gone){burst(p.x,p.y,p.z,0xd8c49a,3,2);scene.remove(a.m);arrows.splice(i,1)}}}
+function clearArrows(){for(const a of arrows)scene.remove(a.m);arrows.length=0}
+const faceOff=e=>{const p=e.h.g.position;return Math.abs(angDiff(Math.atan2(P.pos.x-p.x,P.pos.z-p.z),e.h.g.rotation.y))};
+/* a raised shield stops quick frontal cuts; a heavy blow, a launch or a hit from behind breaks through */
+function shieldStops(e,dmg,kind){
+  if(e.role!=='shield'||kind==='launch'||kind==='slam'||!['chase','recover','guard'].includes(e.state)||faceOff(e)>1.15)return false;
+  if(dmg>=28){e.broke=time;e.tell.visible=false;setState(e,'stagger',1.6);tone(180,.35,'square',.2,-80);const p=e.h.g.position;burst(p.x,1.3,p.z,0xffffff,14,7);cap('Guard broken!',1);e.state='stagger';return false}
+  const p=e.h.g.position;setState(e,'guard',.5);combat.flare(p.x+(P.pos.x-p.x)*.3,1.25,p.z+(P.pos.z-p.z)*.3,1.1,0xbfd8ff,.16);tone(820,.1,'square',.12,-200);noise(.08,5000,.2);hitStop=Math.max(hitStop,.07);
+  if(!shieldStops.told){shieldStops.told=true;cap('Shields stop light strikes. Use a heavy blow, a launcher, or get behind them.',3.5)}return true}
+/* commanders read a repeated assault and answer it */
+function bossGuards(e,dmg,kind){
+  if(e.state==='guard'){if(dmg>=30||kind){e.tell.visible=false;setState(e,'stagger',1.5);cap('Guard broken!',1);return false}const p=e.h.g.position;combat.flare(p.x+(P.pos.x-p.x)*.25,1.8,p.z+(P.pos.z-p.z)*.25,1.6,0xbfd8ff,.16);tone(700,.12,'square',.14,-200);e.pressed=(e.pressed||0)+1;return true}
+  e.guards=time-(e.lastHit||0)<1.2?e.guards+1:1;
+  if(e.ph>=1&&e.guards>=6-e.ph&&(e.state==='chase'||e.state==='recover')&&faceOff(e)<1.4){e.guards=0;e.pressed=0;e.tell.visible=false;setState(e,'guard',1.1);cap('He braces. Break the guard with a heavy blow, or step away.',2)}
+  return false}
 function hurtEnemy(e,dmg,knock,stun,kind){
   if(e.dead||seq)return false;
   if(e.boss&&e.state!=='stagger')dmg*=.75; else if(e.state==='stagger')dmg*=1.7;
   if(P.focus>0)dmg*=1.35;
   if(gameMode==='campaign'&&campaign.id===1&&campaign.stage===5&&e.boss&&e.ph===3&&e.state==='stagger')dmg*=1.2;
-  dmg=Math.round(dmg*(.9+R()*.2));e.hp-=dmg;if(gameMode==='training'){trainingHits++;e.hp=Math.max(1,e.hp);}const p=e.h.g.position,hy=p.y+(e.boss?1.8:1.2);
+  dmg=Math.round(dmg*(.9+R()*.2));
+  if(e.role&&shieldStops(e,dmg,kind))return false;
+  if(e.boss&&gameMode!=='training'&&bossGuards(e,dmg,kind))return false;
+  e.hp-=dmg;if(gameMode==='training'){trainingHits++;e.hp=Math.max(1,e.hp);}const p=e.h.g.position,hy=p.y+(e.boss?1.8:1.2);
   burst(p.x,hy,p.z,0xffd070,12,9,1);particle(p.x,hy,p.z,0xfff2c0,e.boss?.8:.45,0,0,0,.12,0);noise(.09,2600,.28);tone(140+R()*40,.09,'square',.12,-60);
   floatText(p.x,hy+.5,p.z,dmg,dmg>=40?'big':'');
-  hitStop=Math.max(hitStop,dmg>=40?.11:.055);
+  combat.hit(p.x,hy,p.z,dmg,p.x-P.pos.x,p.z-P.pos.z);
+  hitStop=Math.max(hitStop,dmg>=40?.14:dmg>=22?.085:.06);if(dmg>=30)shake=Math.max(shake,.22);e.lastHit=time;
+  /* a hit that sends an opponent flying can be chased down */
+  if((knock>=4||kind==='launch')&&!e.boss&&e.hp>0)P.chase={e,t:1};
   e.kb.set(p.x-P.pos.x,0,p.z-P.pos.z).normalize().multiplyScalar(e.boss?knock*.1:knock);
   if(!e.boss){
     if(kind==='launch'){e.tell.visible=false;setState(e,'juggle',9);e.vy=9.6;e.float=.5}
     else if(e.state==='juggle'){e.vy=kind==='slam'?-18:3;e.float=.4;e.smash=kind==='slam'}
-    else if(stun){e.tell.visible=false;setState(e,'hurt',stun)}}
+    else if(stun&&e.broke!==time){e.tell.visible=false;setState(e,'hurt',stun)}}
   P.combo++;P.comboT=2.8;stats.combo=Math.max(stats.combo,P.combo);P.cg=Math.min(100,P.cg+(e.boss?2.5:3.5));
   if(e.hp<=0){e.dead=.001;e.hp=0;e.vy=2;e.tell.visible=false;stats.kills++;if(P.lock===e)P.lock=null;
     if(e.boss){slow=1.6;shake=.5;flashV=.7;horn(3);for(const o of enemies)if(o!==e&&!o.dead){o.dead=.001;o.vy=0;o.tell.visible=false}winT=1.4}}
@@ -683,6 +725,12 @@ function updateEnemy(e,dt){
       if(ph===2){const n=e.style===12?4:e.style===1?3:2;for(let i=0;i<n;i++){const a=i*TAU/n;spawn(p.x+Math.sin(a)*9,p.z+Math.cos(a)*9)}}
       if(ph===3){sun.intensity=1.8;scene.fog.color.set(0x6a3030);skyU.top.value.set(0x354568);skyU.hor.value.set(0xe1aa83)}}}
   if(e.boss&&bossTechnique(e,dt,d,toP))return;
+  if(e.role==='archer'&&e.state==='chase'&&d>3.5&&d<14&&nav.sight(p,P.pos)){
+    turn(8);if(e.cool<=0&&!enemies.some(o=>o!==e&&o.state==='aim')){e.atk='shoot';setState(e,'aim',.95);tone(520,.2,'sine',.08,200)}
+    else{const side=e.flank??(e.flank=R()<.5?-1:1),push=d<7?-1:d>11?1:0,vx=push*dx/d+side*dz/d*.35,vz=push*dz/d-side*dx/d*.35,len=Math.hypot(vx,vz);p.x+=vx/len*2.6*dt;p.z+=vz/len*2.6*dt;sp=.7}
+    collide(p,e.r);animate(e.h,dt,sp?.5:0,null,false,time+e.max);return}
+  /* a soldier sometimes gives ground when he sees a heavy blow being drawn back */
+  if(!e.boss&&e.state==='chase'&&d<3.4&&P.act&&P.act.name==='charge'&&P.act!==e.saw){e.saw=P.act;if(R()<.45){e.kb.set(-dx/d,0,-dz/d).multiplyScalar(4);setState(e,'recover',.45)}}
   const reach=e.boss?3.4:2.1;
   if(e.state==='chase'){
     e.tell.material.color.set(0xff3020);
@@ -701,6 +749,12 @@ function updateEnemy(e,dt){
       for(const other of enemies){if(other===e||other.dead)continue;const op=other.h.g.position,ax=p.x-op.x,az=p.z-op.z,dd=Math.hypot(ax,az)||.01;if(dd<1.7){vx+=ax/dd*(1.7-dd);vz+=az/dd*(1.7-dd)}}
       const len=Math.hypot(vx,vz);if(len>.05){sp=e.boss?(e.ph===3?4.6:3.2):3.4;p.x+=vx/len*sp*dt;p.z+=vz/len*sp*dt}
     }
+  }else if(e.state==='aim'){
+    turn(9);act={name:'wind',t:e.t/e.dur};e.tell.visible=true;e.tell.material.color.set(0xffb020);e.tell.position.set(p.x,.2,p.z);e.tell.scale.setScalar(.5+.8*(1-e.t/e.dur));
+    if(e.t>=e.dur){e.tell.visible=false;loose(e);setState(e,'recover',.5);e.cool=2.4+R()*2}
+  }else if(e.state==='guard'){
+    turn(6);act={name:'guard',t:0};
+    if(e.t>=e.dur){const answer=e.boss&&(e.pressed||d<3.4);setState(e,'chase',0);e.cool=.9;if(answer){e.atk='swing';e.pressed=0;setState(e,'wind',.45)}}
   }else if(e.state==='wind'){
     act={name:'wind',t:e.t/e.dur};e.tell.visible=true;
     if(e.atk==='leap'){e.tell.position.set(e.dir.x,.2,e.dir.z);e.tell.scale.setScalar(4.2)}
@@ -714,7 +768,11 @@ function updateEnemy(e,dt){
   }else if(e.state==='strike'){
     act={name:'strike',t:e.t/e.dur};
     if(!e.hit&&e.t>.12){e.hit=true;if(d<reach+.5&&nav.sight(p,P.pos)&&Math.abs(angDiff(toP,g.rotation.y))<1.4)damagePlayer(e,e.boss?(e.style===11?23:e.style===7?16:18):9)}
-    if(e.state==='strike'&&e.t>=e.dur){setState(e,'recover',e.boss?.6:.8)}
+    if(e.state==='strike'&&e.t>=e.dur){
+      /* strings of blows: commanders from the second phase, swordsmen now and then */
+      const more=e.boss?e.ph-1:e.role==='blade'?1:0;e.string=(e.string||0)+1;
+      if(e.string<=more&&d<reach+1.2&&(e.boss||R()<.55)){g.rotation.y=toP;e.atk='swing';setState(e,'wind',e.boss?.3:.34);p.x+=Math.sin(toP)*.5;p.z+=Math.cos(toP)*.5}
+      else{e.string=0;setState(e,'recover',e.boss?.6+more*.25:.8)}}
   }else if(e.state==='leap'){
     const k=Math.min(1,e.t/e.dur);p.lerpVectors(e.from,e.dir,k);p.y=Math.sin(k*Math.PI)*5;act={name:'wind',t:1};
     if(k>=1){p.y=0;e.tell.visible=false;shake=.5;noise(.7,300,.7);ring(p.x,p.z,0xffb060,5,.45);burst(p.x,.3,p.z,0xd8c49a,26,8,1.4);
@@ -759,6 +817,7 @@ function press(a){
   if(a==='courage'){if(P.cd.courage>0)return;P.cd.courage=22;P.focus=8;ring(P.pos.x,P.pos.z,0xffd45a,5,.6);burst(P.pos.x,1,P.pos.z,0xffa030,40,7);horn(.8);cap('Courage of the Commander',1.5);return}
   if(a==='resolve'){if(P.cd.resolve>0)return;P.cd.resolve=18;P.shield=6;P.hp=Math.min(100,P.hp+20);ring(P.pos.x,P.pos.z,0x60b0ff,4,.7);burst(P.pos.x,1,P.pos.z,0x60b0ff,40,6);tone(330,.8,'triangle',.2,200);cap('Gilgal Resolve',1.5);return}
   if(a==='dodge'){
+    if(P.chase&&chase())return;
     if(P.st<22||(P.act&&['dodge','slide','sword','finisher','hurt'].includes(P.act.name)))return;P.st-=22;
     const m=moveVec(),sprint=m.length()>.95;if(m.lengthSq()>.02)P.face=Math.atan2(m.x,m.z);
     P.act=sprint&&P.sprintT>.4&&P.y===0?{name:'slide',time:0,dur:.6,speed:13}:{name:'dodge',time:0,dur:.5,speed:sprint?14:11};P.inv=.36;noise(.25,1200,.2);return}
@@ -773,7 +832,7 @@ function press(a){
     startLight(0);return}
   if(a==='heavy'){
     if(P.y>.5&&(!P.act||P.act.name==='air')){P.vy=-20;P.act={name:'slam',time:0,dur:.6};return}
-    if(P.act&&P.act.name==='light'){const i=P.act.idx;if(i===1||i===2)start('launch',.6,4);else start('kick',.55,3);return}
+    if(P.act&&P.act.name==='light'){const i=P.act.idx;if(i===1||i===2)start('launch',.6,4);else if(i===3){start('whirl',.85,4);noise(.6,1600,.3)}else start('kick',.55,3);return}
     if(busy())return;aim(6);P.act={name:'charge',time:0,dur:.9,held:true};return}
   if(busy())return;
   if(a==='sword'){if(P.cd.sword>0)return;P.cd.sword=14;aim(9);P.act={name:'sword',time:0,dur:1.9,n:0};P.inv=2;cap('Sword of the Covenant',1.6);return}
@@ -786,19 +845,23 @@ function startLight(i){const t=aim(5);P.comboI=i;P.queued=false;P.act={name:'lig
 function startAir(i){const t=aim(5);P.airN=i+1;P.queued=false;P.vy=Math.max(P.vy,2.2);P.act={name:'air',time:0,dur:i===2?.5:.34,idx:i};
   if(t&&t.h.g.position.distanceTo(P.pos)>1.5+t.r)P.act.lunge=true;noise(.14,3200,.14)}
 function startDash(counter){const t=aim(10);P.counterT=0;P.queued=false;P.act={name:'dash',time:0,dur:.55,counter,target:t,did:new Set()};P.inv=Math.max(P.inv,.35);noise(.3,1800,.25)}
-function finisher(e){const p=e.h.g.position;P.face=Math.atan2(p.x-P.pos.x,p.z-P.pos.z);P.act={name:'finisher',time:0,dur:.8,target:e};P.inv=1.2;slow=.9;cap('Finisher',1);tone(70,.8,'sine',.3,-30)}
+function finisher(e){const p=e.h.g.position;P.face=Math.atan2(p.x-P.pos.x,p.z-P.pos.z);P.act={name:'finisher',time:0,dur:.8,target:e};P.inv=1.2;slow=.9;combat.title('Finisher','',.9);combat.cinema(true,.6);tone(70,.8,'sine',.3,-30)}
 function ultimate(){
-  P.cg=0;P.act=null;P.inv=4;hitStop=0;hudMode('none');$('boss').classList.add('hide');cap('JERICHO’S THUNDER  (invented combat ability)',3);
-  horn(3);let boom=false;
-  const back=()=>{seq=null;hudMode('battle');if(boss&&!boss.dead)$('boss').classList.remove('hide')};
-  seq={t:0,run(dt){this.t+=dt;const t=this.t,p=P.pos,f=P.face;
-    if(t<1){animate(hero,dt,0,{name:'guard',t:0},false,time);view(p.x+Math.sin(f)*(2.2-t*.5),2,p.z+Math.cos(f)*(2.2-t*.5),p.x,1.95,p.z);if(R()<.6)burst(p.x+(R()-.5)*2,.2,p.z+(R()-.5)*2,0xffd45a,2,3)}
-    else if(t<1.9){animate(hero,dt,0,{name:'raise',t:0},false,time);hero.g.position.y=Math.sin((t-1)/.9*Math.PI)*3;if(R()<.9)particle(p.x+(R()-.5),.3,p.z+(R()-.5),0xff9020,.5,0,4+R()*3,0,.6,-2);const a=f+(t-1)*4;view(p.x+Math.sin(a)*6,3.5,p.z+Math.cos(a)*6,p.x,2,p.z)}
-    else{if(!boom){boom=true;hero.g.position.y=0;flashV=1;shake=.9;noise(2,400,1);tone(55,1.6,'sine',.5,-30);
-        for(const s of[8,13,18])ring(p.x,p.z,0xffe39a,s,.5+s*.03);burst(p.x,.5,p.z,0xffd45a,60,16,1.6);
-        const s=seq;seq=null;for(const e of[...enemies])if(e.h.g.position.distanceTo(p)<18){hurtEnemy(e,e.boss?220:200,8,1.5,'launch');if(e.boss&&!e.dead){setState(e,'stagger',2);e.tell.visible=false}}seq=s}
-      animate(hero,dt,0,{name:'light',idx:4,t:.65},false,time);view(p.x+Math.sin(f+2.4)*11,6,p.z+Math.cos(f+2.4)*11,p.x,1,p.z)}
-    if(t>2.9)back()}};
+  const sunUlt=P.hp<=38;
+  P.cg=0;P.act=null;P.inv=99;P.y=0;P.vy=0;hitStop=0;hero.g.position.y=0;hudMode('none');$('boss').classList.add('hide');$('cap').style.opacity=0;reticle.visible=false;
+  for(const e of enemies)if(!e.dead){e.tell.visible=false;setState(e,'stagger',2.5);animate(e.h,.05,0,{name:'guard',t:0},false,time)}
+  clearArrows();
+  seq=combat.ultimate(sunUlt?'sun':'thunder',()=>{seq=null;P.inv=1.2;P.cg=0;hitStop=0;if(sunUlt)P.hp=Math.min(100,P.hp+30);camYaw=P.face;camPitch=.13;hudMode('battle');if(boss&&!boss.dead)$('boss').classList.remove('hide')});
+}
+/* the chase: close on a knocked-back opponent in one step */
+function chase(){
+  const e=P.chase.e,p=e.h.g.position;P.chase=null;
+  if(e.dead||p.distanceTo(P.pos)<2)return false;
+  const dx=p.x-P.pos.x,dz=p.z-P.pos.z,d=Math.hypot(dx,dz),to=nav.open(p.x-dx/d*1.3,p.z-dz/d*1.3,.45);
+  for(let i=1;i<8;i++)combat.flare(P.pos.x+(to.x-P.pos.x)*i/8,1.1+P.y,P.pos.z+(to.z-P.pos.z)*i/8,.7,0x70c8ff,.14+i*.02);
+  P.pos.x=to.x;P.pos.z=to.z;P.face=Math.atan2(dx,dz);P.inv=Math.max(P.inv,.45);
+  if(p.y>.6){P.y=p.y;P.vy=2.5;P.airN=0;P.act=null;startAir(0)}else P.act={name:'dash',time:.1,dur:.45,counter:true,target:e,did:new Set()};
+  noise(.3,2400,.3);tone(520,.18,'sine',.12,600);return true;
 }
 function moveVec(){
   let x=input.x,z=input.z;const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}
@@ -806,6 +869,7 @@ function moveVec(){
 }
 function updatePlayer(dt){
   const fight=phase==='battle';
+  if(P.chase&&(P.chase.t-=dt)<=0)P.chase=null;
   P.inv-=dt;P.focus-=dt;P.shield-=dt;P.stun-=dt;P.comboT-=dt;if(P.comboT<=0)P.combo=0;
   for(const k in P.cd)P.cd[k]=Math.max(0,P.cd[k]-dt);
   const m=P.hp>0&&P.stun<=0?moveVec():new THREE.Vector3(),mag=m.length();
@@ -826,6 +890,8 @@ function updatePlayer(dt){
       once(.45,()=>hitArc(2.8,2,a.idx===2?30:17,a.idx===2?5:.8,.5,a.idx===2?'slam':''));
       if(k>.66&&P.queued&&a.idx<2){startAir(a.idx+1);a=P.act}}
     if(a.name==='kick'){if(k>.2&&k<.5)fwd(5);once(.46,()=>{hitArc(2.3,1,22,9,.8);noise(.2,700,.4)})}
+    if(a.name==='whirl'){if(k<.75)fwd(3.2);const n=Math.floor(k*4);if(n>(a.n||0)&&n<=3){a.n=n;const last=n===3;hitArc(3.2,Math.PI,last?30:12,last?8:.6,.6);ring(P.pos.x,P.pos.z,0xffc060,last?4.6:2.8,.25,1);
+      for(let i=0;i<3;i++){const q=R()*TAU;combat.slash(P.pos.x+Math.sin(q)*1.6,1.1,P.pos.z+Math.cos(q)*1.6,0xffd880,3)}noise(.18,2600,.22);if(last){shake=Math.max(shake,.3)}}}
     if(a.name==='launch'){if(k<.4)fwd(3);once(.5,()=>{const n=hitArc(2.8,1.6,20,.6,.9,'launch');front(2.4);if(n){P.vy=9.8;P.airN=0;cap('Strike for an air combo. Heavy to slam down.',1.6)}})}
     if(a.name==='slam'){if(P.y===0){if(!a.land){a.land=a.time;shake=.4;front(4.2);ring(P.pos.x,P.pos.z,0xfff0c0,5,.4);burst(P.pos.x,.2,P.pos.z,0xd8c49a,24,7,1.2);noise(.5,350,.7);hitArc(3.8,3.2,38,5,1,'slam')}}else a.time=Math.min(a.time,a.dur*.5)}
     if(a.name==='charge'){const p=Math.min(1,a.time/a.dur);if(R()<p)particle(P.pos.x+(R()-.5)*1.2,R()*.4,P.pos.z+(R()-.5)*1.2,0xff9a30,.18,0,2+R()*2,0,.5,-1);
@@ -835,7 +901,7 @@ function updatePlayer(dt){
       for(let i=1;i<5+pw*5;i++){const x=P.pos.x+Math.sin(P.face)*i*.6,z=P.pos.z+Math.cos(P.face)*i*.6;burst(x,.15,z,0xff9030,3+pw*4,4)}noise(.45,500,.5+pw*.3)})}
     if(a.name==='dash'){if(k>.18&&k<.62){const t=a.target;if(!t||t.dead||t.h.g.position.distanceTo(P.pos)>1.6+t.r)fwd(20);particle(P.pos.x,.9+R()*.5,P.pos.z,0xffb050,.5,0,0,0,.2,0);
         for(const e of enemies)if(!a.did.has(e)&&e.h.g.position.distanceTo(P.pos)<2+e.r){a.did.add(e);hurtEnemy(e,a.counter?48:26,3,.8)}}}
-    if(a.name==='finisher'){once(.55,()=>{const e=a.target;if(e&&!e.dead){e.state='stagger';hurtEnemy(e,999,9,1);slow=.5;shake=.4;flashV=.5;ring(P.pos.x,P.pos.z,0xffffff,5,.5);P.hp=Math.min(100,P.hp+8)}})}
+    if(a.name==='finisher'){once(.55,()=>{const e=a.target;combat.cinema(false);if(e&&!e.dead){e.state='stagger';combat.slash(e.h.g.position.x,1.2,e.h.g.position.z,0xffffff,7);hurtEnemy(e,999,9,1);slow=.5;shake=.4;flashV=.5;ring(P.pos.x,P.pos.z,0xffffff,5,.5);P.hp=Math.min(100,P.hp+8)}})}
     if(a.name==='sword'){const n=Math.floor(k*7.6);if(k<.85)fwd(n%2?3.5:1);if(n>a.n&&n<=7){a.n=n;const last=n===7;if(last){const t=nearest(6);if(t){const p=t.h.g.position;P.face=Math.atan2(p.x-P.pos.x,p.z-P.pos.z)}}
       hitArc(last?5.2:3.6,last?3.2:2.4,last?60:14,last?8:.8,.7);ring(P.pos.x,P.pos.z,last?0xffffff:0xff9a30,last?6.5:3.4,.3,1.1);burst(P.pos.x+Math.sin(P.face)*1.6,1.1,P.pos.z+Math.cos(P.face)*1.6,0xff8a20,last?50:10,last?12:7);tone(400+n*90,.14,'sawtooth',.09);if(last){shake=.45;flashV=.35;horn(.6)}}}
     if(a===P.act&&!['guard','down','charge'].includes(a.name)&&a.time>=a.dur&&!(a.name==='slam'&&P.y>0))P.act=null;
@@ -849,11 +915,11 @@ function updatePlayer(dt){
     P.pos.x=clamp(P.pos.x,-10,-4);P.pos.z=clamp(P.pos.z,-18.7,-15.4);P.y=4.5;P.vy=0;
   }else collide(P.pos,.5);for(const e of enemies){if(e.dead||e.state==='juggle')continue;const p=e.h.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);
     if(d<e.r+.45&&d>.01&&P.y<1&&!(P.act&&['dodge','slide','dash'].includes(P.act.name))){P.pos.x=p.x+dx/d*(e.r+.45);P.pos.z=p.z+dz/d*(e.r+.45)}}
-  if(P.y<3)nav.move(P.pos,.45);hero.g.position.set(P.pos.x,P.y,P.pos.z);hero.g.rotation.y+=angDiff(P.face,hero.g.rotation.y)*Math.min(1,dt*18);
+  if(P.y<3)nav.move(P.pos,.45);hero.g.position.set(P.pos.x,P.y,P.pos.z);if(P.act&&P.act.name==='whirl')hero.g.rotation.y+=dt*22;else hero.g.rotation.y+=angDiff(P.face,hero.g.rotation.y)*Math.min(1,dt*18);
   animate(hero,dt,speed,heroAct(),P.y>0,time);
 
   /* weapon trail and embers */
-  const n=P.act&&P.act.name,swing=['light','air','heavy','dash','sword','launch','slam','finisher'].includes(n);
+  const n=P.act&&P.act.name,swing=['light','air','heavy','dash','sword','launch','slam','finisher','whirl'].includes(n);
   const hot=P.focus>0||n==='sword'||n==='charge'||P.cg>=100;
   hero.weapon.mat.emissiveIntensity=n==='sword'?2.2:hot?1.3:.1;
   heroTrail.update(dt,swing,hot?0xff5a08:0xffa828);
@@ -863,6 +929,7 @@ function heroAct(){
   const c=P.act;if(!c)return null;const t=Math.min(1,c.time/c.dur);
   if(c.name==='sword'){const q=Math.min(6.999,t*7.6);return q>=6?{name:'light',idx:4,t:Math.min(1,(t*7.6-6)/1.6)}:{name:'light',idx:Math.floor(q)%4,t:.2+(q%1)*.6}}
   if(c.name==='air')return {name:'air'+c.idx,t};
+  if(c.name==='whirl')return {name:'light',idx:(Math.floor(t*4)%2)?1:0,t:.2+(t*4%1)*.6};
   if(c.name==='slam')return {name:'light',idx:4,t:c.land?.55+Math.min(.45,(c.time-c.land)):.34};
   if(c.name==='finisher')return {name:'light',idx:4,t};
   return {name:c.name,t,idx:c.idx};
@@ -940,6 +1007,17 @@ function Trail(h){
     geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true;m.visible=pts.length>1}};
 }
 const heroTrail=Trail(hero);
+let film;
+const combat=createCombat({scene,cam,hero,P,enemies,view,animate,burst,particle,ring,noise,tone,horn,
+  time:()=>time,shake:v=>{shake=Math.max(shake,v)},flash:v=>{flashV=Math.max(flashV,v)},impact:impactAt,
+  clear:(ax,az,bx,bz)=>nav.sight({x:ax,z:az},{x:bx,z:bz}),open:v=>{const o=nav.open(v.x,v.z,.45);v.x=o.x;v.z=o.z},
+  /* damage lands even while the cinematic owns the frame */
+  hurt:(e,d,knock,stun,kind)=>{const s=seq;seq=null;const role=e.role,st=e.state;e.role=null;if(st==='guard')e.state='stagger';const ok=hurtEnemy(e,d,knock,stun,kind);e.role=role;seq=s;hitStop=0;return ok},
+  stagger:(e,t)=>{if(!e.dead){if(e.state!=='juggle')setState(e,'stagger',t);e.tell.visible=false}},
+  tickFallen:(dt,live)=>{for(const e of enemies){if(e.dead||(live&&e.state==='juggle'))updateEnemy(e,dt);else if(live)animate(e.h,dt,0,{name:'hurt',t:0},false,time+e.max)}}});
+film=createFilm({view,cam,hero,caleb,nav,scene,combat,time:()=>time,paused:()=>paused,blip:()=>tone(520,.07,'triangle',.05,60),
+  /* nobody wanders into the shot */
+  clearStage:(c,r)=>{const hid=[];for(const h of chapterCast.concat(life.agents.map(a=>a.h))){if(h?.g.visible&&Math.hypot(h.g.position.x-c.x,h.g.position.z-c.z)<r){h.g.visible=false;hid.push(h.g)}}return()=>{for(const g of hid)g.visible=true}}});
 const beacon=new THREE.Mesh(cyl(.5,.5,14,12),new THREE.MeshBasicMaterial({color:0x70ff90,transparent:true,opacity:.3,depthWrite:false}));
 beacon.position.copy(rahab.g.position).setY(7);beacon.visible=false;scene.add(beacon);
 
@@ -954,10 +1032,12 @@ function followCam(dt){
     else if(P.lock&&!P.lock.dead){const p=P.lock.h.g.position;want=Math.atan2(p.x-P.pos.x,p.z-P.pos.z)}
     if(want!==null)camYaw+=angDiff(want,camYaw)*Math.min(1,dt*2.5);
   }
-  const dist=(boss?7:4.9)*(cam.aspect<1?1.15:1);
+  const dist=(boss?6.2:phase==='battle'?4.3:4.9)*(cam.aspect<1?1.15:1);
   // Smooth tracking, with immediate pull-in when geometry obstructs the view.
-  const target=new THREE.Vector3(P.pos.x,1.7+P.y*.6,P.pos.z);
-  const desired=new THREE.Vector3(P.pos.x-Math.sin(camYaw)*Math.cos(camPitch)*dist,1.7+Math.sin(camPitch)*dist+P.y*.55,P.pos.z-Math.cos(camYaw)*Math.cos(camPitch)*dist);
+  const over=phase==='battle'?.45:0;
+  const target=new THREE.Vector3(P.pos.x-Math.cos(camYaw)*over,1.7+P.y*.6,P.pos.z+Math.sin(camYaw)*over);
+  if(phase==='battle'&&nav.hits(target.x,target.z,.2))target.set(P.pos.x,target.y,P.pos.z);
+  const desired=new THREE.Vector3(target.x-Math.sin(camYaw)*Math.cos(camPitch)*dist,1.7+Math.sin(camPitch)*dist+P.y*.55,target.z-Math.cos(camYaw)*Math.cos(camPitch)*dist);
   // Sweep a camera sphere against building footprints and the city wall.
   const delta=desired.clone().sub(target);let fraction=1;
   /* pull in before a tent, house or tree comes between the camera and the player */
@@ -1835,7 +1915,13 @@ function startChapter(id,stage=0){
  buildChapterSet(id);GFX.dress(chapterRoot,id);campaign={id,stage:Math.max(0,Math.min((missions[id]||[]).length-1,Number(stage)||0)),t:0};
  gameMode='campaign';caleb.g.visible=id!==1;phase='battle';seq=null;fading=null;paused=false;big();clearEnemies();procession.visible=false;rahab.g.visible=false;setSky(chapterThemes[id].sky);
  stats={time:0,taken:0,combo:0,kills:0,falls:0};P.cg=0;resetPlayer(0,25,Math.PI);caleb.g.position.set(3,0,25);hudMode('battle');
- beginMission(true);
+ combat.clear();film.reset();
+ if(!campaign.stage&&SCENES[id]){director=null;story_(id,'open',()=>{hudMode('battle');beginMission(true)})}else beginMission(true);
+}
+/* a film scene that owns the frame until it ends or is skipped */
+function story_(id,part,done){
+  const s=SCENES[id];hudMode('none');cap('',.1);$('cap').style.opacity=0;ui.hideSplash();obj('');
+  seq=film.play(s[part],{title:part==='open'?s.title:null,sub:part==='open'?'Chapter '+id+' · '+chapters[id-1][1]:'',done:()=>{seq=null;done()}});
 }
 // Each chapter has its own establishing, character and landmark camera direction.
 const sceneDirection={
@@ -1910,13 +1996,18 @@ function sceneStart(title,line){
  sceneShot={t:0,title,line,origin:P.pos.clone(),cast:chapterCast[0]||null,stage:campaign.stage,dir:d,dialogueIndex:-1};
  hudMode('none');cap(title+' — '+line,5);missionWait=0;
 }
+function speaker(name){
+  const named=chapterCast.find(h=>h.o.who===name);if(named)return named;
+  if(/Joshua/.test(name))return hero;if(/Caleb/.test(name)&&caleb.g.visible)return caleb;
+  if(name==='Narrator'||/Lord/.test(name))return null;
+  return chapterCast.find(h=>h.g.visible&&new RegExp((h.o.who||'Elder').replace(/s$/,''),'i').test(name))||chapterCast[0]||null}
 function sceneTick(dt){
  const s=sceneShot;if(!s)return false;s.t+=dt;
  const plan=chapterPlans[campaign.id], [x,z,wide,high]=s.dir;
  const beats=campaign.id===14?shechemDialogue[campaign.stage]:campaign.id===13?shilohDialogue[campaign.stage]:campaign.id===12?northDialogue[campaign.stage]:campaign.id===11?southDialogue[campaign.stage]:campaign.id===9?gibDialogue[campaign.stage]:campaign.id===8?ebalDialogue[campaign.stage]:campaign.id===7?aiDialogue[campaign.stage]:campaign.id===5?jordanDialogue[campaign.stage]:rephScene()?rephidimDialogue[campaign.stage]:campaign.id===2?eshDialogue[campaign.stage]:campaign.id===3?moabDialogue[campaign.stage]:campaign.id===4?rahabDialogue[campaign.stage]:null;
  const duration=beats?Math.max(10,beats.length*4.5):6.4;
  const k=Math.min(1,s.t/duration),p=s.cast?s.cast.g.position:P.pos;
- if(beats){const idx=Math.min(beats.length-1,Math.floor(k*beats.length));if(idx!==s.dialogueIndex){s.dialogueIndex=idx;cap(s.title+' — '+beats[idx][0]+': '+beats[idx][1],duration/beats.length+.15);}}
+ if(beats){const idx=Math.min(beats.length-1,Math.floor(k*beats.length));if(idx!==s.dialogueIndex){s.dialogueIndex=idx;$('cap').style.opacity=0;}s.beat=beats[idx];s.len=duration/beats.length;}
  const shot=plan.shots[Math.min(2,Math.floor(k*3))], local=(k*3)%1;
  if(campaign.id===13||campaign.id===14){
    allotmentCinema(campaign.id,campaign.stage,k,dt);
@@ -2104,7 +2195,8 @@ function advanceMission(){
  if(campaign.stage+1>=missions[campaign.id].length){finishChapter();return;}
  campaign.stage++;beginMission();
 }
-function finishChapter(){aiClear();const id=campaign.id,c=chapters[id-1];unlockChapter(id+1);story.chapterDone(id);save=id<14?{version:4,phase:'campaign',chapter:id+1,stage:0,stats:{...stats}}:{version:4,phase:'done',chapter:id};store.set('joshua.save',save);phase='done';hudMode('none');obj('');menu('<h2>Chapter '+id+' complete</h2><p>'+c[6]+'</p><p>'+c[1]+'</p>'+(id===14?'<p><b>Epilogue · Joshua 24:29–33</b></p><p>Joshua was buried at Timnath-serah. The bones of Joseph were buried at Shechem, and Eleazar was buried in the hill country of Ephraim. Israel served the Lord during the days of Joshua and the elders.</p>':''),[[id<14?'Next chapter':'Chapter select',()=>id<14?startChapter(id+1):chapterSelect()],['Visit the camp at Gilgal',startCamp],['Chapter select',chapterSelect],['Main menu',mainMenu]]);}
+function finishChapter(){const id=campaign.id;if(SCENES[id]){director=null;phase='battle';clearEnemies();story_(id,'close',closeChapter);return}closeChapter()}
+function closeChapter(){aiClear();const id=campaign.id,c=chapters[id-1];unlockChapter(id+1);story.chapterDone(id);save=id<14?{version:4,phase:'campaign',chapter:id+1,stage:0,stats:{...stats}}:{version:4,phase:'done',chapter:id};store.set('joshua.save',save);phase='done';hudMode('none');obj('');menu('<h2>Chapter '+id+' complete</h2><p>'+c[6]+'</p><p>'+c[1]+'</p>'+(id===14?'<p><b>Epilogue · Joshua 24:29–33</b></p><p>Joshua was buried at Timnath-serah. The bones of Joseph were buried at Shechem, and Eleazar was buried in the hill country of Ephraim. Israel served the Lord during the days of Joshua and the elders.</p>':''),[[id<14?'Next chapter':'Chapter select',()=>id<14?startChapter(id+1):chapterSelect()],['Visit the camp at Gilgal',startCamp],['Chapter select',chapterSelect],['Main menu',mainMenu]]);}
 function updateCampaign(dt){
  stats.time+=dt;
  if(campaign.id===7)aiTick(dt);
@@ -2138,7 +2230,7 @@ function close(){$('menu').classList.add('hide');paused=false}
 function newGame(){stats={time:0,taken:0,combo:0,kills:0,falls:0};P.cg=0;fading=null;close();startOpening()}
 function resume(){const s=save;if(!s)return newGame();stats={...stats,...s.stats};P.cg=0;fading=null;close();
   if(s.phase==='campaign'){startChapter(s.chapter,s.stage);P.cg=Number(s.power)||0;return}if(s.phase==='march')startMarch(s.day);else if(s.phase==='boss')startBoss();else if(s.phase==='battle')startBattle();else newGame()}
-function mainMenu(){
+function mainMenu(){combat.clear();clearArrows();film.reset();
  aiClear();
   routeClear();clearRescue();restoreJericho();gameMode='story';phase='menu';seq=null;fading=null;clearEnemies();resetWall(false);procession.visible=false;rahab.g.visible=false;beacon.visible=false;big();cap('',.1);obj('');setSky(1);hudMode('none');
   resetPlayer(0,44,Math.PI);caleb.g.position.set(5,0,49);dressJericho();
@@ -2193,6 +2285,9 @@ function help(back){menu(`<h2>Controls</h2><p><b>Touch:</b> left thumb moves; dr
 <p><b>Chords:</b> hold △ and tap □ for courage, ○ for Caleb, or × for resolve. Tap □ twice then △ to launch; □ in air, △ to slam. Holds trigger after 0.45 seconds. Power and cooldowns apply.</p>
 <p><b>Combos:</b> Strike ×5. After the 2nd or 3rd Strike, press Heavy to launch, then Strike for an air combo and Heavy to slam. After the 1st or 4th, Heavy is a kick.</p>
 <p><b>Heavy:</b> hold to charge. <b>Sprint</b> + Strike is a dash thrust, sprint + Dodge is a slide.</p>
+<p><b>Combos:</b> □ □ △ launches, then □ for an air combo. □ □ □ △ is a whirlwind. After a blow sends an enemy flying, press ○ to chase.</p>
+<p><b>Guards:</b> shield bearers and braced commanders stop light strikes. Use △, a launcher, or get behind them. Watch for archers.</p>
+<p><b>Ultimate:</b> fill the gold bar, then hold △. Near defeat it becomes <b>Sun, Stand Still</b>. Story scenes: tap to advance, or Skip.</p>
 <p><b>Counter:</b> Guard just before a hit, or dodge at the last moment, then Strike. Strike a staggered soldier for a finisher.</p>
 <p><b>Keyboard:</b> WASD move · J strike · K heavy · L guard · Shift dodge · Space jump · Q lock · 1 2 3 abilities · 4 Thunder · E Caleb · Esc pause</p>`,[['Back',back]])}
 function archive(){menu(`<h2>Scripture and notes</h2><p>Chapter 1: Exodus 17:1–16. Deuteronomy 25:17–19 adds that Amalek attacked the weary at the rear. The exact geography, dialogue, combat waves and commander are artistic inventions; Scripture does not name a chief or describe a duel.</p><h2>King James Version</h2>
@@ -2211,14 +2306,17 @@ function step(dt){
     if(slow>0)slow-=dt;hitStop-=dt;const gdt=hitStop>0?dt*.08:slow>0?dt*.3:dt;
     navCheck();pad(dt);
     if(fading){fading.t+=dt;if(!fading.did&&fading.t>.6){fading.did=true;fading.fn()}if(fading&&fading.t>1.2)fading=null}
-    if(sceneShot&&gameMode==='campaign'&&phase==='battle')sceneTick(dt);
+    if(sceneShot&&gameMode==='campaign'&&phase==='battle'){const tap=film.taps();
+      if(tap.skip)sceneShot.t=1e9;else if(tap.tap&&sceneShot.len)sceneShot.t=(Math.floor(sceneShot.t/sceneShot.len)+1)*sceneShot.len+.001;
+      sceneTick(dt);
+      if(sceneShot&&sceneShot.beat)film.beat(dt,sceneShot.beat[0],sceneShot.beat[1],speaker);else film.endBeats()}
     else if(seq)seq.run(dt);
     else if(phase==='camp'){updatePlayer(gdt);followCam(dt)}
     else if(phase==='march'){updatePlayer(gdt);updateCaleb(gdt);updateMarch(gdt);followCam(dt)}
     else if(phase==='battle'||phase==='dead'||phase==='done'){updatePlayer(gdt);updateCaleb(gdt);if(phase==='battle')updateBattle(gdt);else for(const e of enemies)updateEnemy(e,gdt);followCam(dt)}
     if(!rescue){const k=(time*.17)%4;animate(rahab,gdt,0,k<1?{name:'look',t:time}:k>3?{name:'pray',t:time}:null,false,time);}
     separate();story.update(gdt,time);
-    updateWall(gdt);jericho.update(gdt,{battle:collapsed&&gameMode!=='campaign'&&(phase==='battle'||phase==='dead'||phase==='done'),quality:cfg.quality});ui.update(dt);updateFx(gdt);GFX.animateScenery(time);music(dt);
+    if(!sceneShot&&!film.active)film.endBeats();updateArrows(gdt);combat.update(dt);updateWall(gdt);jericho.update(gdt,{battle:collapsed&&gameMode!=='campaign'&&(phase==='battle'||phase==='dead'||phase==='done'),quality:cfg.quality});ui.update(dt);updateFx(gdt);GFX.animateScenery(time);music(dt);
   }
   if(paused){story.idle(true);life.hideBubbles()}else life.showBubbles();
   if(paused&&phase==='menu'){const a=.35+Math.sin(time*.15)*.3,wide=cam.aspect>1,p=hero.g.position,dist=wide?3.3:4.6,fx=Math.sin(P.face+a),fz=Math.cos(P.face+a),side=wide?-1.75:0;
@@ -2238,7 +2336,7 @@ function portraitUnused(){
   renderer.setPixelRatio(1);renderer.setSize(132,132,false);renderer.setClearColor(0x3a281c,1);renderer.render(sc,pc);
   $('port').getContext('2d').drawImage(renderer.domElement,0,0,132,132);renderer.setClearColor(0x000000,1);resize();
 }
-function draw(){composer?composer.render():renderer.render(scene,cam)}
+function draw(){combat.before();composer?composer.render():renderer.render(scene,cam);combat.after()}
 function frame(now){
   requestAnimationFrame(frame);
   let raw=(now-prev)/1000;if(cfg.battery&&raw<1/31)return;prev=now;
@@ -2259,7 +2357,7 @@ story=createStory({life,nav,scene,store,menu,cap,input,P,enemies,chapterRoot,
   light(top,hor,sunHex,power,amb){skyU.top.value.set(top);skyU.hor.value.set(hor);scene.fog.color.set(hor);scene.fog.near=55;scene.fog.far=260;
     sun.color.set(sunHex);sun.intensity=power;sunDir.set(24,34,20);hemi.color.set(0xb4d0ff);hemi.groundColor.set(0xb88558);hemi.intensity=amb}});
 applyCfg();mainMenu();requestAnimationFrame(frame);
-window.__game={renderer,hero,cam,view,draw,releaseHeavy,heroTrail,P,enemies,get phase(){return phase},get wave(){return wave},get boss(){return boss},get march(){return march},startMarch,startBattle,startBoss,startCollapse,startCamp,startChapter,startTraining,startArena,mainMenu,pause,close,nav,life,navCheck,story,get chapter(){return campaign},get cast(){return chapterCast},get mode(){return gameMode},get yaw(){return camYaw},get director(){return director},get shot(){return sceneShot},get beacon(){return beacon},get routes(){return routePoints},get routeStep(){return routeStep},advanceMission,get chapterRoot(){return chapterRoot},missions,press,input,step,hurtEnemy,get seq(){return seq},cfg};
+window.__game={get combat(){return combat},film,ultimate,get arrows(){return arrows},get seqRaw(){return seq},renderer,hero,cam,view,draw,releaseHeavy,heroTrail,P,enemies,get phase(){return phase},get wave(){return wave},get boss(){return boss},get march(){return march},startMarch,startBattle,startBoss,startCollapse,startCamp,startChapter,startTraining,startArena,mainMenu,pause,close,nav,life,navCheck,story,get chapter(){return campaign},get cast(){return chapterCast},get mode(){return gameMode},get yaw(){return camYaw},get director(){return director},get shot(){return sceneShot},get beacon(){return beacon},get routes(){return routePoints},get routeStep(){return routeStep},advanceMission,get chapterRoot(){return chapterRoot},missions,press,input,step,hurtEnemy,get seq(){return seq},cfg};
 
 // Joshua 3–5: a dedicated river crossing, not the generic river template.
 let jordan=null;

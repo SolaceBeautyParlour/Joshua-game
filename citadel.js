@@ -68,7 +68,7 @@ function ringworks(radius,skip){const m=mats(),list=[];
   return list}
 
 /* ---------- armies: one posed soldier baked to static geometry, then instanced ---------- */
-function bake(o,pose){const h=human({lod:true,...o});h.fight=pose==='fight';for(let i=0;i<30;i++)animate(h,.05,0,pose==='raise'?{name:'raise',t:0}:null,false,i*.05);
+function bake(o,pose){const h=human({lod:true,plain:true,...o});h.fight=pose==='fight';for(let i=0;i<30;i++)animate(h,.05,0,pose==='raise'?{name:'raise',t:0}:null,false,i*.05);
   h.g.updateMatrixWorld(true);const by=new Map(),v=new V3();
   h.g.traverse(n=>{if(!n.isMesh||!n.visible)return;let g=n.geometry.clone();
     if(n.isSkinnedMesh){n.skeleton.update();const p=g.attributes.position;for(let i=0;i<p.count;i++){v.fromBufferAttribute(n.geometry.attributes.position,i);n.applyBoneTransform(i,v);p.setXYZ(i,v.x,v.y,v.z)}g.deleteAttribute('skinIndex');g.deleteAttribute('skinWeight');g.computeVertexNormals()}

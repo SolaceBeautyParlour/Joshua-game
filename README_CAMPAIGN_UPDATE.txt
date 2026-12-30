@@ -64,3 +64,16 @@ story.js and lines.js (camp at Gilgal, side stories, dialogue). Upload every fil
 - PlayStation button layout restored; double-tap fullscreen can be turned off in Settings.
 - Smoother skin, faces, eyes, hair and armour.
 Tested in a desktop headless browser only. No phone playtest.
+
+
+---- Anime, combat and story update (December 2026) ----
+New files: anime.js, faces.json, combat.js, film.js, script.js. Upload every file together.
+- Anime faces and hair on all characters, cel shading and ink outlines, blinking and speaking.
+- Heavier hits, closer camera, chase, whirlwind, two cinematic ultimates.
+- Shield bearers, archers, swordsmen with strings of blows, commanders who guard.
+- A directed scene before and after every chapter, close-ups on speakers, tap or Skip.
+  The new dialogue is invented dramatization; quotations with a reference are KJV.
+Faces and hair are adapted from VRoid sample models listed as CC0 in their VRM data
+(HairSample_Male, Vivi, Sakurada Fumiriya, Sendagaya Shino), via github.com/madjin/vrm-samples.
+Bodies: MakeHuman (CC0).
+Tested in a desktop headless browser only. No phone playtest.
