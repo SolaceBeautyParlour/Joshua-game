@@ -1,3 +1,17 @@
+JOSHUA - REALISTIC GRAPHICS UPDATE
+Upload every file in this package together, including the new one: realism.js.
+Replace the old files. Gameplay is unchanged.
+
+- Surface detail, normal, roughness, metalness and AO maps on ground, rock,
+  wood, cloth, leather, metal and skin; soft shadows and ambient occlusion.
+- Wet ground, puddles, rain, water reflections and caustics, moving fog,
+  bloom, light through cloth and leaves, edge light, filmic colour.
+- Realistic faces replace the anime faces (no blinking or mouth movement).
+- Settings: Weather (Storm and rain / Clear sky) and Graphics. If the frame
+  rate stays low the game lowers the graphics level by itself.
+
+---------------------------------------------------------------------------
+
 JOSHUA - BATTLES, FACES AND ANIMATION UPDATE
 Upload every file in this package together, including the two new ones:
 encounters.js and clips.js. Replace the old files.

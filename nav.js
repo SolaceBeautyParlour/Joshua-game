@@ -80,8 +80,21 @@ export function createNav(){
     const out=[];let at=s,k=0;while(k<cells.length-1){let far=k+1;for(let q=Math.min(cells.length-1,k+60);q>k+1;q--)if(clear(at,cells[q])){far=q;break}out.push(at=cells[far]);k=far}
     return out}
 
+  /* open floor sealed inside something (the hollow of a boulder) is not a place to stand */
+  let pocket=null;
+  function pockets(){pocket=new Int32Array(W*W);const q=new Int32Array(W*W),mark2=new Uint8Array(W*W);
+    for(let s=0;s<W*W;s++){if(mark2[s]||solid[s])continue;let n=1;q[0]=s;mark2[s]=1;
+      for(let k=0;k<n;k++){const c=q[k],i=c%W,j=c/W|0;for(const t of[i<W-1?c+1:-1,i?c-1:-1,j<W-1?c+W:-1,j?c-W:-1])if(t>=0&&!mark2[t]&&!solid[t]){mark2[t]=1;q[n++]=t}}
+      for(let k=0;k<n;k++)pocket[q[k]]=n}}
+  const stuck=(x,z)=>{if(!pocket)pockets();const i=toI(x),j=toI(z);return circleHits(x,z,.3)||inside(i,j)&&pocket[idx(i,j)]<900};
+  /* where someone standing in stone should be instead, or null if they are fine */
+  function settle(x,z){if(!stuck(x,z))return null;
+    for(let d=.3;d<14;d+=.3){const n=Math.ceil(d*14);for(let k=0;k<n;k++){const a=k/n*Math.PI*2,px=x+Math.sin(a)*d,pz=z+Math.cos(a)*d;if(!stuck(px,pz)&&!circleHits(px,pz,.45))return {x:px,z:pz}}}
+    return null}
+
   return{
-    build(roots,circles=[]){solid.fill(0);for(const r of roots){if(!r)continue;r.updateWorldMatrix(true,true);visit(r)}
+    settle,
+    build(roots,circles=[]){pocket=null;solid.fill(0);for(const r of roots){if(!r)continue;r.updateWorldMatrix(true,true);visit(r)}
       for(const c of circles){for(let j=toI(c.z-c.r);j<=toI(c.z+c.r);j++)for(let i=toI(c.x-c.r);i<=toI(c.x+c.r);i++)if(Math.hypot(centre(i)-c.x,centre(j)-c.z)<c.r)mark(i,j)}
       inflate()},
     /* keep a mover out of geometry; long steps are swept so nothing tunnels through a thin wall */

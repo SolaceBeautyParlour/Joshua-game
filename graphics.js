@@ -1,6 +1,11 @@
 /* Scenery, textures, sky and colour grade. All procedural: no downloaded art. */
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+/* a box with softened edges that still reports its true size */
+export function bevelBox(w,h,d){const m=Math.min(w,h,d);if(m<.1)return new THREE.BoxGeometry(w,h,d);
+  const g=new RoundedBoxGeometry(w,h,d,1,Math.min(.07,m*.14));g.parameters={width:w,height:h,depth:d};return g}
 
 /* Pyramids are artistic licence (Rephidim is in Sinai, not Egypt). Set false to remove them. */
 export const PYRAMIDS=true;
@@ -72,9 +77,9 @@ function materials(){if(M)return M;const t=textures(),std=o=>new THREE.MeshStand
     stone:std({map:t.blocks,color:0xd9bf9a}),clay:std({color:0xb5653a,map:t.rock,roughness:.65}),gold:std({color:0xe0ad45,metalness:.85,roughness:.32}),
     iron:std({color:0x5b4a3c,metalness:.6,roughness:.5}),trunk:std({map:t.wood,color:0xb08a62}),
     frond:cut(t.frond,{emissive:0x1a2806}),grass:cut(t.grass,{emissive:0x241c08}),leaves:cut(t.leaves,{emissive:0x111c05}),
-    banner:std({map:t.banner,side:THREE.DoubleSide}),dates:std({color:0xc47a24,roughness:.6}),
+    banner:std({map:t.banner,side:THREE.DoubleSide}),dates:std({color:0xc47a24,roughness:.6}),bone:std({color:0xd8ccb0,roughness:.7}),
     shade:new THREE.MeshBasicMaterial({map:t.soft,transparent:true,depthWrite:false,fog:true}),
-    flame:new THREE.SpriteMaterial({map:t.flame,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,color:new THREE.Color(1.7,1.5,1.2)})};
+    flame:new THREE.SpriteMaterial({map:t.flame,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,color:new THREE.Color(1.15,.82,.5)})};
 }
 
 /* ---------- batching: one mesh per material ---------- */
@@ -93,7 +98,9 @@ let G;
 function shapes(){if(G)return G;
   const lumpy=(detail,amp,seed)=>{let g=new THREE.IcosahedronGeometry(1,detail);const p=g.attributes.position,uv=g.attributes.uv,v=new V3();
     for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);
-      const k=1+(fbm(v.x*2.1+seed,v.y*2.1+v.z*1.7,4)-.47)*amp+(Math.floor(v.y*5+fbm(v.x*3,v.z*3)*1.5)%2)*.045;
+      const crease=Math.abs(fbm(v.x*3.4+seed,v.z*3.4+v.y*2.3,3)-.5),fine=fbm(v.x*9+seed,v.y*9+v.z*7,3);
+      const k=1+(fbm(v.x*2.1+seed,v.y*2.1+v.z*1.7,4)-.47)*amp+(Math.floor(v.y*5+fbm(v.x*3,v.z*3)*1.5)%2)*.045
+        -Math.max(0,.045-crease)*2.2+(fine-.5)*.09*(detail>2?1:0);
       p.setXYZ(i,v.x*k,v.y*k,v.z*k);uv.setXY(i,(Math.atan2(v.z,v.x)/TAU+.5)*3,v.y*.9+.5)}
     g.computeVertexNormals();return g};
   // palm frond: a bent card, pointing +z
@@ -102,8 +109,8 @@ function shapes(){if(G)return G;
   const tuft=(()=>{const a=new THREE.PlaneGeometry(1,1);a.translate(0,.5,0);const b=a.clone().rotateY(Math.PI/3),c=a.clone().rotateY(-Math.PI/3);
     const g=mergeGeometries([a,b,c]),n=g.attributes.normal;for(let i=0;i<n.count;i++)n.setXYZ(i,0,1,0);return g})();
   const jar=new THREE.LatheGeometry([[0,0],[.18,0],[.34,.22],[.38,.45],[.3,.68],[.15,.8],[.14,.9],[.2,.96],[.14,.96],[0,.9]].map(p=>new THREE.Vector2(...p)),14);
-  return G={rocks:[lumpy(3,.75,1),lumpy(3,.95,7),lumpy(3,.6,13)],pebble:lumpy(1,.6,3),frond,tuft,jar,
-    box:new THREE.BoxGeometry(1,1,1),cyl:new THREE.CylinderGeometry(1,1,1,10),taper:new THREE.CylinderGeometry(.7,1,1,9),
+  return G={rocks:[lumpy(5,.75,1),lumpy(5,.95,7),lumpy(5,.6,13)],pebble:lumpy(1,.6,3),frond,tuft,jar,
+    box:bevelBox(1,1,1),cyl:new THREE.CylinderGeometry(1,1,1,10),taper:new THREE.CylinderGeometry(.7,1,1,9),
     cone:new THREE.ConeGeometry(1,1,4,1,false,Math.PI/4),ball:new THREE.IcosahedronGeometry(1,1),
     disc:new THREE.CircleGeometry(1,20).rotateX(-Math.PI/2)};
 }
@@ -124,7 +131,8 @@ export function jars(b,x,z,n=3){const g=shapes(),m=materials();for(let i=0;i<n;i
   b.add(g.jar,m.clay,px,0,pz,s,s,s);b.add(g.cyl,m.woodDark,px,.62*s,pz,.34*s,.05,.34*s);blob(b,px+.15,pz,.55,.5)}}
 export function crates(b,x,z,ry=0){const g=shapes(),m=materials(),f=frameAt(x,z,ry);
   for(const [px,py,pz,s] of[[0,.42,0,.84],[.92,.34,.1,.68],[.15,1.14,.02,.6]]){b.add(g.box,m.wood,px,py,pz,s,s,s,rr(-.1,.1),0,0,f);
-    for(const e of[-1,1]){b.add(g.box,m.woodDark,px,py+e*s*.43,pz,s*1.06,s*.12,s*1.06,0,0,0,f);b.add(g.box,m.woodDark,px+e*s*.43,py,pz,s*.12,s,s*1.06,0,0,0,f)}}
+    for(const e of[-1,1]){b.add(g.box,m.woodDark,px,py+e*s*.43,pz,s*1.06,s*.12,s*1.06,0,0,0,f);b.add(g.box,m.woodDark,px+e*s*.43,py,pz,s*.12,s,s*1.06,0,0,0,f);
+      for(const k of[-.38,-.13,.13,.38])for(const t of[-1,1])b.add(g.ball,m.iron,px+k*s,py+e*s*.43,pz+t*s*.535,.022,.022,.016,0,0,0,f)}}
   blob(b,x+.5,z,1.5,1)}
 /* Pavilion tent with a sagging roof, scalloped valance, open front and guy ropes. */
 export function tent(b,x,z,ry,w=5,d=4.4,trim){const g=shapes(),m=materials(),f=frameAt(x,z,ry),wall=2.05,peak=1.75;trim=trim||m.red;
@@ -157,6 +165,8 @@ export function watchtower(b,x,z){const g=shapes(),m=materials();
   for(const y of[1.5,3.4])for(const s of[-1,1]){b.add(g.box,m.woodDark,x,y,z+s*1.25,2.7,.14,.12);b.add(g.box,m.woodDark,x+s*1.25,y,z,.12,.14,2.7);
     b.add(g.box,m.woodDark,x,y+.9,z+s*1.27,3.1,.1,.08,0,0,.64);b.add(g.box,m.woodDark,x+s*1.27,y+.9,z,.08,.1,3.1,0,.64,0)}
   b.add(g.box,m.wood,x,5.5,z,3.5,.25,3.5);
+  for(const y of[1.5,3.4,5.4])for(const s of[-1,1])for(const t of[-1,1]){const k=1-y*.03;
+    for(let i=0;i<4;i++)b.add(g.cyl,m.canvasDark,x+s*1.25*k,y-.09+i*.06,z+t*1.25*k,.2,.028,.2);b.add(g.ball,m.iron,x+s*1.25*k,y,z+t*(1.25*k+.19),.05,.05,.04)}
   for(const s of[-1,1])for(let i=-3;i<=3;i++){b.add(g.box,m.woodDark,x+i*.52,6.05,z+s*1.68,.12,.95,.1);b.add(g.box,m.woodDark,x+s*1.68,6.05,z+i*.52,.1,.95,.12)}
   for(const s of[-1,1]){b.add(g.box,m.wood,x,6.55,z+s*1.68,3.5,.13,.16);b.add(g.box,m.wood,x+s*1.68,6.55,z,.16,.13,3.5);for(const t of[-1,1])b.add(g.cyl,m.wood,x+s*1.45,6.9,z+t*1.45,.09,2.6,.09)}
   b.add(g.cone,m.woodDark,x,8.75,z,3.1,1.3,3.1);blob(b,x+.8,z,3,3)}
@@ -177,20 +187,21 @@ export function brazier(b,root,x,z){const g=shapes(),m=materials();
 export function animateScenery(t){movers=movers.filter(m=>m.root.parent);for(const m of movers){let o=m.root,v=true;while(o){v=v&&o.visible;o=o.parent}if(v)m.fn(t)}}
 
 /* ---------- distant landscape ---------- */
-function ridge(radius,depth,height,seed,color,haze){const N=240,K=9,pos=[],col=[],idx=[],c=new THREE.Color(),base=new THREE.Color(color),hz=new THREE.Color(haze);
+function ridge(radius,depth,height,seed,color,haze){const N=420,K=22,pos=[],col=[],idx=[],c=new THREE.Color(),base=new THREE.Color(color),hz=new THREE.Color(haze);
   for(let i=0;i<=N;i++){const a=i/N*TAU,cx=Math.cos(a),cz=Math.sin(a);
-    const h=height*(.25+Math.pow(fbm(cx*5+seed,cz*5+seed,5),1.7)*2.3);
+    const h=height*(.25+Math.pow(fbm(cx*5+seed,cz*5+seed,5),1.7)*2.3)*(1.1-Math.abs(fbm(cx*19+seed,cz*19,4)-.5)*.9);
     for(let j=0;j<K;j++){const t=j/(K-1),gul=fbm(a*38+seed,t*3,3),rad=radius+t*depth+(gul-.5)*14*(1-Math.abs(t-.5));
-      const y=Math.sin(Math.min(1,t*1.4)*Math.PI/2)*h*(.82+gul*.36)*(j===0?0:1)-(j===0?1:0);
+      const spur=1-Math.abs(fbm(a*21+seed,t*5,4)-.5)*2;
+      const y=Math.sin(Math.min(1,t*1.4)*Math.PI/2)*h*(.72+gul*.36+spur*spur*.22*Math.sin(t*Math.PI))*(j===0?0:1)-(j===0?1:0);
       pos.push(Math.sin(a)*rad,y,Math.cos(a)*rad);
       const band=noise(seed,y*.55+gul*1.5);c.copy(base).multiplyScalar(.72+band*.38+(gul-.5)*.5).lerp(hz,.18+(1-t)*.12);col.push(c.r,c.g,c.b)}}
   for(let i=0;i<N;i++)for(let j=0;j<K-1;j++){const a=i*K+j,b=a+K;idx.push(a,a+1,b,b,a+1,b+1)}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
-  const mesh=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,fog:false}));mesh.userData.gfx=true;return mesh}
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,fog:false,roughness:1}));mesh.material.userData.kind='mountain';mesh.userData.gfx=mesh.userData.noCollide=true;return mesh}
 function pyramid(x,z,size){const h=size*.66,g=new THREE.ConeGeometry(size*.707,h,4,1,true,Math.PI/4).toNonIndexed();g.computeVertexNormals();
   const p=g.attributes.position,uv=[];for(let i=0;i<p.count;i++){const y=p.getY(i)+h/2,side=(i/3)|0,u=side%2?p.getX(i):p.getZ(i);uv.push(u/22,y/22)}
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  const m=materials().pyramid.clone();m.fog=false;m.emissive.set(0x34404f);const mesh=new THREE.Mesh(g,m);mesh.position.set(x,h/2-1,z);mesh.userData.gfx=true;return mesh}
+  const m=materials().pyramid.clone();m.fog=false;m.emissive.set(0x34404f);const mesh=new THREE.Mesh(g,m);mesh.position.set(x,h/2-1,z);mesh.userData.gfx=mesh.userData.distant=true;return mesh}
 export function backdrop(root,id,pyramids){S=500+id;
   root.add(ridge(215,30,22,id*3.1,0xb8865f,0x9db8d6),ridge(168,26,9.5,id*7.7+20,0xc08a58,0xb9c4cf));
   if(pyramids&&PYRAMIDS){root.add(pyramid(-14,-158,78),pyramid(56,-150,52),pyramid(-92,-128,40),pyramid(150,40,60))}}
@@ -199,9 +210,22 @@ export function backdrop(root,id,pyramids){S=500+id;
 export function ground(mesh){const t=textures();mesh.material=new THREE.MeshStandardMaterial({map:t.sand,normalMap:t.sandN,normalScale:new THREE.Vector2(.9,.9),roughness:.96,color:0xfff4e6});mesh.receiveShadow=true}
 export function sandMaps(){const t=textures();return t}
 function litter(b,id,inner){const g=shapes(),m=materials();
+  debris(b,inner+14,36);
   for(let i=0;i<520;i++){const x=rr(-34,34),z=rr(-44,36),s=rr(.025,.09)*(R()<.05?2.2:1);b.add(g.pebble,m.rockPale,x,s*.3,z,s,s*.65,s*.9,R()*6)}
   for(let i=0;i<230;i++){const side=i%2?1:-1,x=side*(inner+Math.pow(R(),1.6)*30),z=rr(-48,36);grass(b,x,z,rr(.6,1.2))}
   for(let i=0;i<60;i++){const x=rr(-inner,inner),z=rr(-40,32);if(Math.abs(x)>4)grass(b,x,z,.45)}}
+
+/* broken pottery, twigs, bones, cord and pegs: all too low to get in anyone's way */
+export function debris(b,half,count){const g=shapes(),m=materials();
+  for(let c=0;c<count*3;c++){const x=rr(-half,half),z=rr(-44,36),k=R();
+    if(k<.3)for(let i=0;i<4;i++)b.add(g.box,m.clay,x+rr(-.4,.4),.02,z+rr(-.4,.4),rr(.06,.18),.018,rr(.05,.14),R()*6,rr(-.3,.3),rr(-.3,.3));
+    else if(k<.6)for(let i=0;i<5;i++)b.add(g.cyl,m.woodDark,x+rr(-.5,.5),.025,z+rr(-.5,.5),.012,rr(.15,.5),.012,R()*6,Math.PI/2,0);
+    else if(k<.72)for(let i=0;i<3;i++){const a=x+rr(-.3,.3),d=z+rr(-.3,.3),r=R()*6,l=rr(.14,.3);b.add(g.cyl,m.bone,a,.03,d,.017,l,.017,r,Math.PI/2);
+      for(const s of[-1,1])b.add(g.ball,m.bone,a+Math.sin(r)*s*l/2,.03,d+Math.cos(r)*s*l/2,.03,.026,.03)}
+    else if(k<.8){for(let i=0;i<14;i++){const a=i*.55,r=.09+i*.008;b.add(g.cyl,m.canvasDark,x+Math.cos(a)*r,.025+i*.002,z+Math.sin(a)*r,.015,.07,.015,-a,Math.PI/2)}}
+    else if(k<.88){b.add(g.taper,m.woodDark,x,.1,z,.04,.24,.04,R()*6,.25);b.add(g.cyl,m.canvasDark,x+.3,.09,z,.006,.66,.006,0,0,1.35)}
+    else for(let i=0;i<9;i++){const s=rr(.04,.12);b.add(g.pebble,m.rock,x+rr(-.5,.5),s*.4,z+rr(-.5,.5),s,s*.7,s,R()*6)}}}
+export function clutter(root,seed,half=30){S=seed;const b=Batch();debris(b,half,70);b.flush(root,{cast:false})}
 
 /* Rephidim: the camp that replaces the old boulder ring. obstacle(x,z,r) keeps collisions honest. */
 export function rephidimCamp(root,obstacle){S=1717;const b=Batch(),m=materials();
@@ -228,9 +252,7 @@ export function rephidimCamp(root,obstacle){S=1717;const b=Batch(),m=materials()
 let PA;function pathAlpha(){return PA||(PA=tex(128,512,(x,w,h)=>pixels(x,w,h,(i,j)=>{const u=(i/w-.5)*2,k=fbm(i/22,j/22,4),v=Math.max(0,Math.min(1,(1-Math.abs(u))*1.8-.15+(k-.5)*1.4))*Math.min(1,j/60,(h-j)/60)*255;return[v,v,v]}),1,1,false))}
 
 /* Large plain walls get coursed stonework at a constant block size. */
-function masonry(o){const t=textures(),p=o.geometry.parameters,g=o.geometry.clone(),uv=g.attributes.uv,dim=[[p.depth,p.height],[p.depth,p.height],[p.width,p.depth],[p.width,p.depth],[p.width,p.height],[p.width,p.height]];
-  for(let i=0;i<uv.count;i++){const d=dim[(i/4)|0];uv.setXY(i,uv.getX(i)*d[0]/11,uv.getY(i)*d[1]/11)}
-  o.geometry=g;o.material=new THREE.MeshStandardMaterial({map:t.blocks,color:o.material.color.clone().lerp(new THREE.Color(0xffffff),.55),roughness:.95,normalMap:t.rockN})}
+function masonry(o){o.material=new THREE.MeshStandardMaterial({color:o.material.color.clone().lerp(new THREE.Color(0xffffff),.3),roughness:.95});o.material.userData.kind='stone'}
 /* Other chapters: swap the blob mountains and cone tents for the new ones, then add life at the edges. */
 const DESERT=[1,3,5,7,10,11,13];
 export function dress(root,id){S=4000+id*31;const b=Batch(),m=materials();
@@ -257,7 +279,7 @@ export function dress(root,id){S=4000+id*31;const b=Batch(),m=materials();
 }
 
 /* ---------- sky ---------- */
-export const skyFragment=`uniform vec3 top,hor,sunDir;varying vec3 d;
+export const skyFragment=`uniform float storm;uniform vec3 top,hor,sunDir;varying vec3 d;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
 float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.13+vec2(7.3,3.1);a*=.5;}return s;}
@@ -265,8 +287,9 @@ void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(hor,top,pow(smoot
  vec2 p=vec2(atan(v.x,-v.z)*3.4,y*10.);float q=fb(p*.8+3.);float cl=fb(p*1.25+q*1.8);
  float m=smoothstep(.45,.62,cl)*smoothstep(.02,.12,y)*(1.-smoothstep(.55,.9,y));
  float lit=clamp((cl-fb(p*1.25+q*1.8+vec2(.12,.3)))*4.+.55,0.,1.);
- c=mix(c,mix(vec3(.58,.66,.84),vec3(1.12,1.03,.92),lit),m);
- float s=max(dot(v,normalize(vec3(.55,.34,-.76))),0.);c+=vec3(1.,.74,.42)*(pow(s,900.)*5.+pow(s,60.)*.45+pow(s,7.)*.16);
+ m=mix(m,clamp(smoothstep(.3,.62,cl)+.25,0.,1.)*smoothstep(0.,.06,y),storm);
+ c=mix(c,mix(mix(vec3(.58,.66,.84),top*.55,storm),mix(vec3(1.12,1.03,.92),hor*1.25,storm),lit),m);
+ float s=max(dot(v,normalize(vec3(.55,.34,-.76))),0.);c+=mix(vec3(1.,.74,.42),vec3(.12,.16,.26),storm)*(pow(s,900.)*5.+pow(s,60.)*.45+pow(s,7.)*.16);
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>

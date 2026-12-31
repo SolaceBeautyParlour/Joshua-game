@@ -145,12 +145,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:no
 <script>{const a=document.getElementById('hpNum'),b=document.getElementById('hpNum2'),f=()=>b.textContent=a.textContent;new MutationObserver(f).observe(a,{childList:true,characterData:true,subtree:true});f()}</script>
 <script type="module">
 import * as THREE from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {loadHumans,human,animate,weave} from './humans.js';
-import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import * as GFX from './graphics.js';
 import {createJericho} from './citadel.js';
 import {createUI} from './ui.js';
@@ -160,6 +155,8 @@ import {createStory} from './story.js';
 import {createCombat} from './combat.js';
 import {createFilm} from './film.js';
 import {createEncounters} from './encounters.js';
+import {createRealism,softShadows} from './realism.js';
+softShadows();
 import {SCENES} from './script.js';
 const $=id=>document.getElementById(id), R=Math.random, TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -167,7 +164,7 @@ const angDiff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 
 /* ---------- settings and save ---------- */
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
-const cfg=Object.assign({dbltap:true,quality:'high',battery:false,dynres:true,size:1,opacity:.85,sens:1,sound:true,assist:true},store.get('joshua.cfg'));
+const cfg=Object.assign({dbltap:true,quality:'high',weather:'storm',autoQuality:true,battery:false,dynres:true,size:1,opacity:.85,sens:1,sound:true,assist:true},store.get('joshua.cfg'));
 let save=store.get('joshua.save');
 if(save&&!['march','battle','boss','done'].includes(save.phase))save=null;
 function checkpoint(phase,day=1){save={phase,day,stats:{...stats}};save.savedAt=new Date().toISOString();if(!store.set('joshua.save',save))console.warn('Local save unavailable')}
@@ -186,27 +183,26 @@ const sun=new THREE.DirectionalLight(0xffe2b0,2); sun.position.set(25,45,20); sc
 sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-23,right:23,top:23,bottom:-23,far:130}); sun.shadow.bias=-.0003; sun.shadow.normalBias=.035; sun.shadow.camera.updateProjectionMatrix();
 let resScale=1;
 function resize(){
-  const q={low:1,medium:1.35,high:1.7}[cfg.quality];
+  const q={low:1,medium:1.15,high:1.45}[cfg.quality];
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,q)*(cfg.dynres?resScale:1));
   const w=Math.max(1,document.documentElement.clientWidth||innerWidth),h=Math.max(1,document.documentElement.clientHeight||window.innerHeight);
   renderer.setSize(w,h,false); cam.aspect=w/h;
   cam.fov=cam.aspect<1?72:52; cam.updateProjectionMatrix();
-  if(composer){composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(w,h)}
 }
 function applyCfg(){
   const sh=cfg.quality!=='low'; renderer.shadowMap.enabled=sh; sun.castShadow=sh;
   scene.traverse(o=>{if(o.material)o.material.needsUpdate=true});
   document.documentElement.style.setProperty('--bs',cfg.size*Math.min(1,innerWidth/520,innerHeight/360));
   document.documentElement.style.setProperty('--bo',cfg.opacity);
-  store.set('joshua.cfg',cfg); setBloom(cfg.quality==='high'&&!cfg.battery); resize();
+  store.set('joshua.cfg',cfg); resize();
 }
 addEventListener('resize',applyCfg);
 window.visualViewport?.addEventListener('resize',applyCfg);
 addEventListener('orientationchange',()=>setTimeout(applyCfg,150));
 
 /* ---------- materials, sky, environment ---------- */
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-const skyU={top:{value:new THREE.Color()},hor:{value:new THREE.Color()},sunDir:{value:new THREE.Vector3(0,.3,1)}};
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;renderer.shadowMap.type=THREE.PCFShadowMap;sun.shadow.radius=4;
+const skyU={storm:{value:0},top:{value:new THREE.Color()},hor:{value:new THREE.Color()},sunDir:{value:new THREE.Vector3(0,.3,1)}};
 const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:skyU,
  vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:GFX.skyFragment});
@@ -237,13 +233,8 @@ const terrainTex=canvasTex(512,(x,n)=>{
 },32,32);
 const mats={}, mat=c=>mats[c]||(mats[c]=std(c,c===0xd9a520||c===0xffd45a||c===0xb8860b?{metalness:.9,roughness:.3}:{map:weatherTex,roughness:.86}));
 function mesh(geo,color,parent,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat(color));if(geo.type==='CircleGeometry'&&geo.parameters.radius>=100){m.material=std(color,{map:terrainTex,normalMap:null,roughness:1});}m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
-const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d), cyl=(a,b,h,s=10)=>new THREE.CylinderGeometry(a,b,h,s);
-let composer=null,bloom;
-function setBloom(on){
-  if(on&&!composer){composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4}));
-    composer.addPass(new RenderPass(scene,cam));bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.38,.5,.92);composer.addPass(bloom);composer.addPass(new OutputPass());composer.addPass(new ShaderPass(GFX.GradeShader))}
-  if(!on&&composer){composer.dispose?.();composer=null}
-}
+const box=(w,h,d)=>GFX.bevelBox(w,h,d), cyl=(a,b,h,s=10)=>new THREE.CylinderGeometry(a,b,h,s);
+let realism=null;
 
 /* ---------- world ---------- */
 const jerichoWorldStart=scene.children.length;
@@ -618,7 +609,7 @@ function spawn(x,z,isBoss,look){
   const style=isBoss&&gameMode==='campaign'?bossStyles[campaign.id]:null;
   const spot=nav.open(x,z,isBoss?.9:.55);x=spot.x;z=spot.z;
   const role=isBoss||gameMode==='training'?null:['blade','shield','blade','archer','blade','shield'][spawnCount++%6];
-  const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{}),...look}
+  const h=human(isBoss?{variant:'brute',skin:0x7a4a32,tunic:0x2a1020,armor:0x3c3c48,greaves:0x3c3c48,sash:0x8e1520,cape:0x4a0810,helmet:0x45454f,crest:0xc02030,hair:0x0c0806,beard:0x0c0806,longBeard:true,sword:0x8a909c,swordLen:1.05,swordW:.055,shield:style?style[1]:0x6a141c,scale:style?style[3]:1.38,...(style?{sash:style[1],cape:style[1],crest:style[2],armor:style[2],greaves:style[2]}:{}),glowEyes:0xff4a12,...look}
     :{variant:'soldier',lod:true,skin:R()<.5?0x8a5838:0x9c6a48,tunic:role==='archer'?0x54603a:role==='blade'?0x6a3428:0x39486a,armor:0x767a86,helmet:0x7d828f,hair:0x140c08,beard:R()<.6?0x140c08:null,
       ...(role==='shield'?{spear:true,shield:0x54504e}:role==='blade'?{sword:0x9aa0aa,swordLen:.8,swordW:.035}:{}),...look});
   h.fight=true;if(role==='shield'&&h.shield)h.shield.scale.multiplyScalar(1.45);if(role==='archer')h.B.handL.add(bow());
@@ -1163,6 +1154,7 @@ function startCamp(){
 /* ---------- collision world, rebuilt whenever the scene changes ---------- */
 let navKey='';
 function navRebuild(){
+  realism&&realism.adopt();
   const set=gameMode==='campaign'||gameMode==='camp';
   navKey=[gameMode,campaign.id,campaign.stage,collapsed,falling>0,chapterRoot.children.length].join();
   nav.build(set?[chapterRoot]:jerichoWorld,set?chapterObstacles:jericho.soldiers());
@@ -1209,7 +1201,7 @@ const chapterThemes=[
  {name:'Shechem',kind:'altar',ground:0x9f9c73,accent:0x6b5940,sky:.7,cast:['Elder','Priest','Elder'],line:'The aged Joshua gathers Israel at Shechem.',end:'Joshua calls the people to renew their covenant.'}
 ];
 function restoreJericho(){story?.leave();for(const o of jerichoWorld)o.visible=true;chapterRoot.visible=false;chapterObstacles=[];}
-function clearChapterSet(){while(chapterRoot.children.length){const o=chapterRoot.children[0];chapterRoot.remove(o)}chapterCast=[];chapterObstacles=[];}
+function clearChapterSet(){while(chapterRoot.children.length){const o=chapterRoot.children[0];chapterRoot.remove(o);o.traverse(m=>m.geometry&&m.geometry.dispose())}chapterCast=[];chapterObstacles=[];}
 // Rephidim: an open desert ravine, not a walled city. Chapter 1 owns its set.
 function buildRephidim(){
  const root=chapterRoot, sand=0xc7a36e, cliff=0x986b48, rock=0xad8058, pale=0xe0c28b, timber=0x735038, cloth=0xb68c59, red=0x924b35;
@@ -2281,6 +2273,7 @@ document.addEventListener('fullscreenchange',()=>setTimeout(applyCfg,100));
 function settings(back){
   menu(`<h2>Settings</h2>
   <label>Graphics<select id="s_quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+  <label>Weather<select id="s_weather"><option value="storm">Storm and rain</option><option value="clear">Clear sky</option></select></label>
   <label>Battery saver (30 FPS)<input id="s_battery" type="checkbox"></label>
   <label>Dynamic resolution<input id="s_dynres" type="checkbox"></label>
   <label>Aim assist<input id="s_assist" type="checkbox"></label>
@@ -2289,9 +2282,9 @@ function settings(back){
   <label>Button size<input id="s_size" type="range" min="0.7" max="1.35" step="0.05"></label>
   <label>Button opacity<input id="s_opacity" type="range" min="0.3" max="1" step="0.05"></label>
   <label>Camera sensitivity<input id="s_sens" type="range" min="0.4" max="2" step="0.1"></label>`,[['Done',back]]);
-  for(const k of['quality','battery','dynres','assist','sound','dbltap','size','opacity','sens']){const el=$('s_'+k),chk=el.type==='checkbox';
+  for(const k of['weather','quality','battery','dynres','assist','sound','dbltap','size','opacity','sens']){const el=$('s_'+k),chk=el.type==='checkbox';
     if(chk)el.checked=cfg[k];else el.value=cfg[k];
-    el.oninput=()=>{cfg[k]=chk?el.checked:el.type==='range'?+el.value:el.value;if(k==='dynres')resScale=1;applyCfg()}}
+    el.oninput=()=>{if(k==='quality')cfg.autoQuality=false;cfg[k]=chk?el.checked:el.type==='range'?+el.value:el.value;if(k==='dynres')resScale=1;applyCfg()}}
 }
 function help(back){menu(`<h2>Controls</h2><p><b>Touch:</b> left thumb moves; drag the right side to turn the camera. □ strike, △ heavy, ○ dodge, × jump. Tap repeatedly for combos. Hold □ for sword, △ for ultimate, ○ to lock on, × for resolve. Hold L1 to guard. When a Talk button appears, tap it or press F.</p>
 <p><b>Chords:</b> hold △ and tap □ for courage, ○ for Caleb, or × for resolve. Tap □ twice then △ to launch; □ in air, △ to slam. Holds trigger after 0.45 seconds. Power and cooldowns apply.</p>
@@ -2348,7 +2341,22 @@ function portraitUnused(){
   renderer.setPixelRatio(1);renderer.setSize(132,132,false);renderer.setClearColor(0x3a281c,1);renderer.render(sc,pc);
   $('port').getContext('2d').drawImage(renderer.domElement,0,0,132,132);renderer.setClearColor(0x000000,1);resize();
 }
-function draw(){combat.before();composer?composer.render():renderer.render(scene,cam);combat.after()}
+let drawn=performance.now();
+/* nobody should be standing inside a rock, a wall or a cart */
+const settled=new WeakMap();
+function unstick(){
+  navCheck();
+  for(const root of[scene,chapterRoot])for(const g of root.children){
+    if(!g.userData.actor||!g.visible||g===hero.g||g.position.y>.4||g.position.y<-.4)continue;
+    const p=g.position,last=settled.get(g);
+    if(last&&last.key===navKey&&Math.hypot(last.x-p.x,last.z-p.z)<.25)continue;
+    const to=nav.settle(p.x,p.z);if(to){p.x=to.x;p.z=to.z;nav.forget(p)}
+    settled.set(g,{x:p.x,z:p.z,key:navKey})}
+}
+function draw(){unstick();const t=performance.now(),dt=Math.min(.05,(t-drawn)/1000);drawn=t;
+  realism||=createRealism({renderer,scene,cam,sun,hemi,sky,skyU,cfg,textures:()=>GFX.sandMaps()});
+  combat.before();realism.render(dt,cam.position);combat.after()}
+let slowFor=0;
 function frame(now){
   requestAnimationFrame(frame);
   let raw=(now-prev)/1000;if(cfg.battery&&raw<1/31)return;prev=now;
@@ -2357,7 +2365,10 @@ function frame(now){
   if(fT>2){const fps=fN/fT;fN=0;fT=0;
     if(cfg.dynres){const target=cfg.battery?28:45,old=resScale;
       if(fps<target)resScale=Math.max(.6,resScale-.1);else if(fps>(cfg.battery?29.5:56))resScale=Math.min(1,resScale+.1);
-      if(old!==resScale)resize()}}
+      if(old!==resScale)resize()}
+    /* if a phone still cannot keep up, step the effects down by itself */
+    slowFor=cfg.autoQuality&&fps<22&&!cfg.battery&&cfg.quality!=='low'&&!document.hidden?slowFor+1:0;
+    if(slowFor>=3){slowFor=0;cfg.quality=cfg.quality==='high'?'medium':'low';applyCfg();cap('Graphics set to '+cfg.quality+' to keep the game smooth. You can change this in Settings.',4)}}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('menu').classList.contains('hide'))pause()});
 
