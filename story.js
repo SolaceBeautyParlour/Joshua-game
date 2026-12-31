@@ -246,7 +246,7 @@ export function createStory(G){
       const o=nav.open(-20,-12,.5),lid='ch'+id;if(LORE.some(l=>l.id===lid)&&!S.lore[lid])examine('scroll',o.x,o.z,lid,folkGroup)}
     const cast=G.cast(),ck=key+cast.length+(cast[0]?cast[0].g.uuid:'');
     if(ck!==castKey){castKey=ck;for(const a of life.agents.filter(a=>a.cast))life.remove(a);
-      const names=G.castNames(id);cast.forEach((h,i)=>{if(life.agents.some(a=>a.h===h))return;const a=life.add(h,{name:h.o.who||names[i]||'Man of Israel',role:'cast',range:5,anchored:true,owned:false,face:h.g.rotation.y});a.cast=true;a.posted=id===1||id===5})}}
+      const names=G.castNames(id);cast.forEach((h,i)=>{if(life.agents.some(a=>a.h===h))return;const a=life.add(h,{name:h.o.who||names[i]||'Man of Israel',role:'cast',range:5,anchored:true,owned:false,face:h.g.rotation.y});a.cast=true;a.posted=id===5})}}
   function marchFolk(){
     if(folkKey==='march')return;folkKey='march';life.clear();
     [['woman',-12,47],['man',-7,50],['old',-2,52],['child',3,49],['man',8,51],['woman',13,46],['child',16,44],['man',20,46]].forEach(([k,x,z],i)=>person({woman:'Woman of Israel',man:'Man of Israel',old:'Elder of Israel',child:'Child'}[k],LOOK[k](),x,z,i%3?'villager':'worker',{range:4}));}

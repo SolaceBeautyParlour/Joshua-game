@@ -1,6 +1,7 @@
 /* The film layer: directed dialogue scenes with letterbox, speaking close-ups, typed subtitles and skip. */
 import * as THREE from 'three';
 import {human,animate} from './humans.js';
+import {createStage} from './stage.js';
 const V3=THREE.Vector3;
 const LOOK={
   Joshua:{variant:'hero',skin:0xa26b48,tunic:0x1f3a70,armor:0x9a6c2c,greaves:0xa87a34,sash:0x8e1f2b,cape:0x8e1520,hair:0x1c100a,beard:0x1c100a,longHair:true},
@@ -40,7 +41,7 @@ export function createFilm(G){
   function closeUp(h,k,angle,dist=1.5){
     h.B.head.getWorldPosition(head);const a=h.g.rotation.y+angle;
     let d=dist*(cam.aspect<1?1.35:1)-k*.16;
-    while(d>.8){to.set(head.x+Math.sin(a)*d,0,head.z+Math.cos(a)*d);if(nav.sight(head,to))break;d-=.2}
+    while(head.y<3&&d>.8){to.set(head.x+Math.sin(a)*d,0,head.z+Math.cos(a)*d);if(nav.sight(head,to))break;d-=.2}
     view(head.x+Math.sin(a)*d,head.y+.06,head.z+Math.cos(a)*d,head.x+Math.sin(a+1.57)*angle*.14,head.y-.2,head.z+Math.cos(a+1.57)*angle*.14);
   }
 
@@ -62,10 +63,11 @@ export function createFilm(G){
     let i=-1,t=0,lt=0,dur=0,finished=false;
     skipped=tapped=false;combat.cinema(true);if(title)combat.title(title,sub||'',2.6);
     function end(quiet){if(finished)return;finished=true;skipped=tapped=false;hide();combat.cinema(false);combat.ui.tintWant=0;
-      for(const h of made)scene.remove(h.g);hideNear();for(const h of[hero,caleb]){h.mood=null;h.speaking=0}
+      for(const h of made){scene.remove(h.g);h.g.traverse(o=>o.geometry?.dispose())}hideNear();for(const h of[hero,caleb]){h.mood=null;h.speaking=0}
       hero.g.visible=true;hero.g.position.copy(home);hero.g.rotation.y=homeR;caleb.g.visible=calebSeen;caleb.g.position.copy(calebAt);caleb.g.rotation.y=calebR;
       cur=null;if(quiet!==true)done()}
     const intro=title?1.6:0;
+    const stage=createStage(nav,{actors:list.filter(h=>h.g.visible),lead:actors.Joshua});
     cur={t:0,run(dt){
       this.t+=dt;if(finished)return;if(skipped){end();return}
       if(this.t<intro){const k=this.t/intro;view(centre.x+9-k*3,4.2-k,centre.z+9-k*2,centre.x,1.2,centre.z);tapped=false}
@@ -86,9 +88,7 @@ export function createFilm(G){
         else if(h)closeUp(h,k,side*.75,3.1);
         else{const a=i*1.3+.6+k*.25;view(centre.x+Math.sin(a)*(6.5-k),2.6,centre.z+Math.cos(a)*(6.5-k),centre.x,1.15,centre.z-.4)}
       }
-      for(const o of list){const talking=actors[lines[i]?.[0]]===o;
-        const speaking=talking&&o.speaking>0;
-        animate(o,dt,0,speaking&&lines[i][2]!=='sorrow'?{name:lines[i][2]==='angry'?'point':'talk',t:G.time()}:null,false,G.time()+o.g.position.x)}
+      stage.tick(dt,G.time(),{beat:lines[i],who:n=>actors[n]});
     }};
     cur.skip=()=>{skipped=true;cur.run(0)};cur.abort=()=>end(true);
     return cur;

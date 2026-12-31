@@ -203,7 +203,7 @@ export function createEncounters(G) {
     G.setSeq({ t: 0, run(dt) {
       this.t += dt; mine.t += 0;
       const P = G.P.pos, k = Math.min(1, this.t / 3);
-      for (const e of G.enemies) G.animate(e.h, dt, 0, { name: e.boss ? 'raise' : 'guard', t: 0 }, false, G.now() + e.max);
+      for (const e of G.enemies) G.animate(e.h, dt, 0, e.boss ? { name: 'raise', t: 0 } : null, false, G.now() + e.max);
       for (const h of mine.people) G.animate(h, dt, 0, null, false, G.now());
       G.animate(G.hero, dt, 0, null, false, G.now());
       if (this.t < 2) G.view(f.x + 4.5 - k * 2, 3.2, f.z + 7.5 - k * 2, f.x, 1.5, f.z);

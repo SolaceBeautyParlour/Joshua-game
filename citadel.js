@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {human,animate} from './humans.js';
 import * as GFX from './graphics.js';
+import {flag} from './cloth.js';
 const V3=THREE.Vector3,TAU=Math.PI*2;
 let seed=77;const R=()=>(seed=(seed*16807)%2147483647)/2147483647,rr=(a,b)=>a+R()*(b-a);
 
@@ -27,16 +28,17 @@ function mats(){if(M)return M;const t=GFX.sandMaps(),std=o=>new THREE.MeshStanda
 /* box whose stonework keeps a constant course size */
 function box(w,h,d){const g=new THREE.BoxGeometry(w,h,d),uv=g.attributes.uv,dim=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]];
   for(let i=0;i<uv.count;i++){const s=dim[(i/4)|0];uv.setXY(i,uv.getX(i)*s[0]/13,uv.getY(i)*s[1]/13)}return g}
-function Batch(){const by=new Map();return{
+function Batch(){const by=new Map(),flags=[];return{
+  flag(mat,w,h,x,y,z){const f=flag(mat,w,h);f.position.set(x,y,z);f.userData.gfx=true;f.userData.noCollide=true;flags.push(f)},
   add(geo,mat,x,y,z,ry=0,rx=0){const g=geo.index?geo.toNonIndexed():geo.clone();g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx,ry,0,'YXZ')).setPosition(x,y,z));if(!by.has(mat))by.set(mat,[]);by.get(mat).push(g)},
-  flush(root,shadow){for(const [m,l] of by){const o=new THREE.Mesh(mergeGeometries(l),m);o.castShadow=shadow;o.receiveShadow=true;o.userData.gfx=true;root.add(o);l.forEach(g=>g.dispose())}by.clear()}}}
+  flush(root,shadow){for(const f of flags)root.add(f);flags.length=0;for(const [m,l] of by){const o=new THREE.Mesh(mergeGeometries(l),m);o.castShadow=shadow;o.receiveShadow=true;o.userData.gfx=true;root.add(o);l.forEach(g=>g.dispose())}by.clear()}}}
 function crenels(b,m,x,y,z,w,d){const n=Math.max(2,Math.floor(w/1.7));for(let i=0;i<=n;i++){const px=x-w/2+.45+i*(w-.9)/n;for(const s of[-1,1])b.add(box(.85,1.1,.6),m.stone,px,y+.55,z+s*(d/2-.3))}
   const k=Math.floor(d/1.7);for(let i=1;i<k;i++)for(const s of[-1,1])b.add(box(.6,1.1,.85),m.stone,x+s*(w/2-.3),y+.55,z-d/2+i*d/k)}
 function tower(b,m,x,z,w,h,d,banner=true){
   b.add(box(w,h,d),m.stone,x,h/2,z);b.add(box(w+1.1,1.6,d+1.1),m.rock,x,.8,z);
   b.add(box(w+.6,.45,d+.6),m.trim,x,h,z);b.add(box(w+.5,.3,d+.5),m.trim,x,h*.62,z);crenels(b,m,x,h+.2,z,w+.6,d+.6);
   for(const s of[-1,1])b.add(box(.34,1.25,.2),m.dark,x+s*w*.27,h*.78,z+d/2+.02);
-  if(banner){const bw=w*.34,bh=bw*2.2;b.add(new THREE.PlaneGeometry(bw,bh),m.red,x,h-1-bh/2,z+d/2+.14);b.add(box(bw+.5,.18,.18),m.wood,x,h-.95,z+d/2+.16)}}
+  if(banner){const bw=w*.34,bh=bw*2.2;b.flag(m.red,bw,bh,x,h-1-bh/2,z+d/2+.16);b.add(box(bw+.5,.18,.18),m.wood,x,h-.95,z+d/2+.16)}}
 
 /* The inner citadel that stands beyond the battlefield once the outer wall is down. */
 function citadel(){const m=mats(),g=new THREE.Group(),b=Batch();seed=31;
@@ -109,7 +111,7 @@ export function createJericho(scene,WALL,RAHAB){
       const own=[];for(let i=k;i<n*.6;i+=3){const s=i%2?1:-1;own.push({x:s*rr(19,27),z:rr(-20,34),ry:Math.PI-s*rr(.1,.6),s:rr(.96,1.05)})}
       crowd(armies,bake(FRIEND,pose),own,spots)});
     // standards carried by the Israelite ranks
-    const b=Batch(),m=mats();for(const s of[-1,1])for(const z of[-12,8,26]){const x=s*(23+(z%3));b.add(new THREE.CylinderGeometry(.07,.09,5.4,8),m.wood,x,2.7,z);b.add(box(1.5,.1,.1),m.wood,x,5.2,z);b.add(new THREE.PlaneGeometry(1.3,2.6),m.blue,x,3.85,z+.08)}
+    const b=Batch(),m=mats();for(const s of[-1,1])for(const z of[-12,8,26]){const x=s*(23+(z%3));b.add(new THREE.CylinderGeometry(.07,.09,5.4,8),m.wood,x,2.7,z);b.add(box(1.5,.1,.1),m.wood,x,5.2,z);b.flag(m.blue,1.3,2.6,x,3.85,z+.08)}
     b.flush(armies,true)}
   let fall=0,falling=false;
   return{

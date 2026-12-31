@@ -1,3 +1,17 @@
+JOSHUA - ANIMATION UPDATE
+Upload every file in this package together, including the new ones:
+cloth.js, stage.js and spring.js. Replace the old files.
+
+- Relaxed idle with breathing, blinking and weight shifts; new walk and run
+  with arm swing. Legs follow the ground actually covered.
+- Simulated capes, swinging robe hems, stirring banners.
+- Story scenes: people walk in, turn to the speaker, lean in, step back
+  and react.
+- Moses walks to the rock, strikes it, and water pours out and fills a pool.
+- Chapter 4 now shows Rahab and the two scouts, who were missing.
+
+---------------------------------------------------------------------------
+
 JOSHUA - REALISTIC GRAPHICS UPDATE
 Upload every file in this package together, including the new one: realism.js.
 Replace the old files. Gameplay is unchanged.
