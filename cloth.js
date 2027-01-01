@@ -102,3 +102,48 @@ export function flag(material,w,h,pin='top'){
       p.setZ(i,(Math.sin(t*3.1-free*5+x*2+ph)*.11+Math.sin(t*5.3-free*9+y*3+ph)*.035)*free*Math.min(1.4,w+.2))}
     p.needsUpdate=true;geo.computeVertexNormals()};
   return mesh}
+
+/* ---------- robe and tunic hems ---------- */
+/* A ring of weighted points round each hem, hung from the waist.  They fall under gravity, trail when
+   the wearer moves, stir in the breeze and are pushed aside by the legs; the skinned robe follows them. */
+export const HEMS=10;
+const LEGS=[['thighL','shinL',.105],['thighR','shinR',.105],['shinL','footL',.085],['shinR','footR',.085]];
+export function createHem(h,bones,rest){
+  const n=HEMS,v=()=>new V3();
+  h.robe={bones,rest,p:rest.map(v),q:rest.map(v),anchor:rest.map(r=>new V3(r.x*.62,.02,r.z*.62)),len:new Float32Array(n),to:rest.map(v),top:rest.map(v),
+    caps:LEGS.map(()=>({a:v(),b:v(),r:.1})),ready:false,acc:0,seed:Math.random()*10};
+}
+export function updateHem(h,dt){
+  const S=h.robe;if(!S)return;if(!h.g.visible){S.ready=false;return}
+  const B=h.B;B.hips.updateWorldMatrix(true,false);
+  for(const s of['L','R'])B['foot'+s].updateWorldMatrix(true,false);
+  const m=B.hips.matrixWorld,s=m.getMaxScaleOnAxis(),t=performance.now()/1000,floor=h.g.position.y+.04;
+  LEGS.forEach(([x,y,r],i)=>{S.caps[i].a.setFromMatrixPosition(B[x].matrixWorld);S.caps[i].b.setFromMatrixPosition(B[y].matrixWorld);S.caps[i].r=r*s});
+  for(let i=0;i<HEMS;i++){S.to[i].copy(S.rest[i]).applyMatrix4(m);S.top[i].copy(S.anchor[i]).applyMatrix4(m);S.len[i]=S.to[i].distanceTo(S.top[i])}
+  let steps;
+  if(!S.ready||S.p[0].distanceTo(S.to[0])>1.2){for(let i=0;i<HEMS;i++){S.p[i].copy(S.to[i]);S.q[i].copy(S.to[i])}S.ready=true;steps=8}
+  else{S.acc+=Math.min(.12,dt);steps=Math.min(6,Math.floor(S.acc/STEP));S.acc-=steps*STEP}
+  if(!steps)return;
+  const gust=.5+.5*Math.sin(t*.8+S.seed)*Math.sin(t*2.1+S.seed*2),wx=.3*gust*Math.sin(t*.29+S.seed),wz=.3*gust*Math.cos(t*.21+S.seed);
+  for(let n=0;n<steps;n++){
+    for(let i=0;i<HEMS;i++){const p=S.p[i],q=S.q[i],flut=Math.sin(t*4.7+i*1.9+S.seed)*gust*.012;
+      const vx=(p.x-q.x)*.93,vy=(p.y-q.y)*.93,vz=(p.z-q.z)*.93;q.copy(p);
+      p.x+=vx+(wx*.07+flut)*STEP;p.y+=vy-7*STEP*STEP;p.z+=vz+(wz*.07+flut)*STEP;
+      /* the cut of the garment pulls each point gently back to where it hangs at rest */
+      p.x+=(S.to[i].x-p.x)*.07;p.y+=(S.to[i].y-p.y)*.07;p.z+=(S.to[i].z-p.z)*.07}
+    for(let it=0;it<2;it++){
+      for(let i=0;i<HEMS;i++){const p=S.p[i],j=(i+1)%HEMS,o=S.p[j],want=S.to[i].distanceTo(S.to[j]);
+        a.subVectors(o,p);const d=a.length()||1e-6;a.multiplyScalar((d-want)/d*.2);p.add(a);o.sub(a)}
+      for(let i=0;i<HEMS;i++){const p=S.p[i],top=S.top[i];
+        a.subVectors(p,top);const d=a.length();if(d>S.len[i])p.copy(top).addScaledVector(a,S.len[i]/d);
+        for(const cap of S.caps){b.subVectors(cap.b,cap.a);const l=b.lengthSq();let u=l?c.subVectors(p,cap.a).dot(b)/l:0;u=u<0?0:u>1?1:u;
+          c.copy(cap.a).addScaledVector(b,u);a.subVectors(p,c);
+          /* keep to the outside: a leg coming forward carries the cloth in front of it */
+          const away=a.dot(b.subVectors(S.to[i],c).setY(0).normalize()),r=cap.r+.025;
+          if(away<r&&Math.abs(a.y)<.3&&a.lengthSq()<.1)p.addScaledVector(b,(r-away)*.8)}
+        if(p.y<floor){p.y=floor;S.q[i].x+=(p.x-S.q[i].x)*.5;S.q[i].z+=(p.z-S.q[i].z)*.5}}
+    }
+  }
+  inv.copy(m).invert();
+  for(let i=0;i<HEMS;i++){a.copy(S.p[i]).applyMatrix4(inv).sub(S.rest[i]);if(a.length()>.42)a.setLength(.42);S.bones[i].position.copy(S.rest[i]).add(a)}
+}

@@ -3,7 +3,7 @@ import {CLIPS} from './clips.js';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {expression} from './anime.js';
-import {createCape,updateCape} from './cloth.js';
+import {createCape,updateCape,createHem,updateHem,HEMS} from './cloth.js';
 import {surface} from './realism.js';
 const V3=THREE.Vector3, Q=THREE.Quaternion, C=THREE.Color;
 let DATA,BIN;
@@ -119,6 +119,8 @@ function outfit(o){
   const isSandal=i=>P[i*3+1]<.085;
   const isGreave=i=>['L','R'].some(s=>dom(i)==='shin'+s&&P[i*3+1]>.1&&P[i*3+1]<J.shinL.y-.05);
   const matteB=Build(),metalB=Build();
+  /* the extra bones added in human(): the hem ring, then the jaw */
+  const HEM=DATA.bones.length,JAW=HEM+HEMS;
   function shell(out,pred,thick,color,{smoothing=0,noise=.14,fold=0,neckline=false,drape=false}={}){
     const map=new Map(),verts=[],tri=[];
     for(let f=0;f<F.length;f+=3){if(!(pred(F[f])&&pred(F[f+1])&&pred(F[f+2])))continue;
@@ -171,7 +173,13 @@ function outfit(o){
       tris.push([0,1,2].map(k=>{const i=F[f+k];let m=map.get(i);if(m===undefined){m=V.push({p:pos(i),n:nrm(i),si:[...si.subarray(i*4,i*4+4)],sw:[...sw.subarray(i*4,i*4+4)],head:dom(i)==='head'})-1;map.set(i,m)}return m}))}
     if(!o.lod)tris=subdivide(V,tris);
     if(fine)tris=subdivide(V,tris,v=>v.head);
-    for(const v of V){addVert(skinB,v.p,paint(v.p,v.head),v.si,v.sw)}
+    for(const v of V){const col=paint(v.p,v.head);let si_=v.si,sw_=v.sw;const p=v.p,ax=Math.abs(p.x);
+      if(o.plain&&v.head){
+        /* chin and lower lip drop with the jaw */
+        const k=smooth((mouth.y-p.y)/.003)*smooth((p.y-mouth.y+.085)/.035)*smooth((.06-ax)/.03)*smooth((p.z-mouth.z+.075)/.05);
+        if(k>.02){const a=v.si.map((id,i)=>[id,v.sw[i]]).sort((a,b)=>b[1]-a[1]);const j=Math.round(k*255);si_=[a[0][0],a[1][0],a[2][0],JAW];const rest=(255-j)/((a[0][1]+a[1][1]+a[2][1])||1);sw_=[Math.round(a[0][1]*rest),Math.round(a[1][1]*rest),Math.round(a[2][1]*rest),j]}
+        if(ax<.024&&Math.abs(p.y-mouth.y)<.007&&p.z<mouth.z-.005)col.multiplyScalar(.18)}
+      addVert(skinB,v.p,col,si_,sw_)}
     for(const t of tris)skinB.idx.push(...t);}
   if(o.tunic!=null)shell(matteB,isTunic,o.armor!=null?.009:o.variant==='woman'?.018:.015,o.tunic,{fold:.0035,smoothing:o.lod?2:6,noise:o.plain?.2:.05,neckline:true,drape:o.variant!=='woman'&&o.armor==null});
   if(o.armor!=null){
@@ -203,11 +211,12 @@ function outfit(o){
         const p=new V3(Math.sin(ang)*rr,y,Math.cos(ang)*rr);const [s,w]=weightFn(p,k);addVert(out,p,colorFn(p,k,ang),s,w)}}
     for(let r=0;r<rows;r++)for(let a=0;a<seg;a++){const i=base+r*(seg+1)+a,j=i+seg+1;out.idx.push(i,j,i+1,i+1,j,j+1)}
   }
-  /* lower cloth also follows a hem bone, so robes swing and settle a beat behind the body */
-  const HEM=DATA.bones.length;
-  const hem=(p,[ids,w])=>{const k=smooth((hipY-p.y)/(hipY-.2))*(p.z<0?.6:.28);if(k<=0)return [ids,w];
-    const l=ids.map((id,i)=>[id,w[i]]).sort((a,b)=>b[1]-a[1]);l[3]=[HEM,0];const sum=l[0][1]+l[1][1]+l[2][1]||1;
-    l.forEach((e,i)=>e[1]=Math.round(i<3?e[1]/sum*255*(1-k):255*k));return [l.map(e=>e[0]),l.map(e=>e[1])]};
+  /* lower cloth follows the simulated hem: more of it the further it hangs below the waist */
+  const hem=(p,[ids,w])=>{const low=o.long?.14:J.shinL.y+.1,k=smooth((hipY+.04-p.y)/(hipY+.04-low))*(o.long?.85:.6);if(k<=0)return [ids,w];
+    const ang=(Math.atan2(p.x,p.z)/(Math.PI*2)*HEMS+HEMS)%HEMS,i0=Math.floor(ang)%HEMS,f=ang-Math.floor(ang);
+    const l=ids.map((id,i)=>[id,w[i]]).sort((a,b)=>b[1]-a[1]).slice(0,2),sum=l[0][1]+l[1][1]||1;
+    const all=[...l.map(e=>[e[0],e[1]/sum*(1-k)]),[HEM+i0,k*(1-f)],[HEM+(i0+1)%HEMS,k*f]].map(e=>[e[0],Math.round(e[1]*255)]);
+    return [all.map(e=>e[0]),all.map(e=>e[1])]};
   const legW=(p,k)=>{const side=smooth(.5+p.x/.16),leg=smooth(k*1.6)*.82;
     if(o.long&&p.y<J.shinL.y){const t=smooth((J.shinL.y-p.y)/.25);return [[B.shinL,B.shinR,B.thighL,B.thighR],norm([side*t,(1-side)*t,side*(1-t),(1-side)*(1-t)])]}
     return [[B.hips,B.thighL,B.thighR,0],norm([1-leg,leg*side,leg*(1-side),0])]};
@@ -335,7 +344,11 @@ export function human(o){
   const bones=DATA.bones.map(name=>{const b=new THREE.Bone();b.name=name;return b}),B=Object.fromEntries(bones.map(b=>[b.name,b]));
   for(const b of bones){const p=PARENT[b.name];if(p){B[p].add(b);b.position.copy(J[b.name]).sub(J[p])}else b.position.copy(J[b.name])}
   body.add(B.hips);
-  const hemBone=new THREE.Bone();hemBone.name='hem';B.hips.add(hemBone);bones.push(hemBone);B.hem=hemBone;
+  /* ten points round the hem, then the jaw */
+  const lowY=o.long?.14:J.shinL.y+.1,hemRest=[],hemBones=[];
+  for(let i=0;i<HEMS;i++){const a=i/HEMS*Math.PI*2,r=(J.uarmL.x*.9)*(o.long?1.25:1.1),bone=new THREE.Bone();
+    const rest=new V3(Math.sin(a)*r,lowY-J.hips.y,Math.cos(a)*r*.85);bone.name='hem'+i;bone.position.copy(rest);B.hips.add(bone);bones.push(bone);hemBones.push(bone);hemRest.push(rest)}
+  const jaw=new THREE.Bone();jaw.name='jaw';jaw.position.set(0,J.mouth.y+.035-J.head.y,J.mouth.z-.09-J.head.z);B.head.add(jaw);bones.push(jaw);B.jaw=jaw;
   B.hips.updateMatrixWorld(true);
   const skel=new THREE.Skeleton(bones);
   const skinned=(geometry,mat)=>{const m=new THREE.SkinnedMesh(geometry,mat);body.add(m);m.bind(skel,new THREE.Matrix4());m.castShadow=true;m.receiveShadow=!o.lod;if(o.lod)m.castShadow=false;
@@ -388,7 +401,7 @@ export function human(o){
   if(o.glowEyes!=null){const gm=new THREE.MeshBasicMaterial({color:new C(o.glowEyes).multiplyScalar(5)});
     for(const s of['L','R']){const e=M(new THREE.SphereGeometry(.0058,8,6),gm,B.head);e.position.copy(J['eye'+s]).sub(J.head);e.position.z+=.0125;e.castShadow=false}}
   if(o.helmet!=null)B.head.add(fuse(helmet(metalFor(o.helmet),o.crest,J),near));
-  const h={g,body,B,J,o,face,cur:{},walk:rnd()*6,d0:{},lids,v:0,phase:Math.random()*40,blinkIn:1+Math.random()*4,blinkT:0,sway:[0,0,0,0]};
+  const h={g,body,B,J,o,face,cur:{},walk:rnd()*6,d0:{},lids,v:0,jawOpen:0,phase:Math.random()*40,blinkIn:1+Math.random()*4,blinkT:0,sway:[0,0,0,0]};
   const dir=(a,b)=>J[b].clone().sub(J[a]).normalize();
   for(const s of['L','R'])Object.assign(h.d0,{['a'+s]:dir('uarm'+s,'farm'+s),['f'+s]:dir('farm'+s,'hand'+s),['l'+s]:dir('thigh'+s,'shin'+s),['s'+s]:dir('shin'+s,'foot'+s)});
   const grip=s=>J['grip'+s].clone().sub(J['hand'+s]);
@@ -400,6 +413,7 @@ export function human(o){
     const cm=real('wear',{color:0xffffff,map:capeMap(o.cape),roughness:.78,emissive:new C(o.cape).multiplyScalar(.03)});
     createCape(h,cm,{top,length:len,width:cw});
     for(const s of[-1,1])M(new THREE.SphereGeometry(.028,10,8),gear.gold,B.chest,s*.15,top-J.chest.y,-.04)}
+  if(o.tunic!=null)createHem(h,hemBones,hemRest);
   g.scale.setScalar(o.scale??1);g.userData.actor=true;
   animate(h,1,0,null,false,0);
   return h;
@@ -602,14 +616,13 @@ export function animate(h,dt,speed,act,air,time){
   B.hips.position.y+=(y+lift-B.hips.position.y)*Math.min(1,k*1.6);
   if(roll&&act&&act.name==='dodge'){const c=.6;h.body.rotation.set(roll,0,0);h.body.position.set(0,c-c*Math.cos(roll),-c*Math.sin(roll))}
     else{h.body.rotation.set(0,0,0);h.body.position.set(0,0,0)}
-  /* hem: a damped spring that trails behind movement and stirs in the breeze */
-  if(dt>0){const w=h.sway,t=Math.min(dt,.05),gust=Math.sin(time*1.1+h.phase)*Math.sin(time*.47+h.phase*3);
-    const wantX=Math.min(.16,v*.035)+gust*.028+(move>0?Math.sin(h.walk*2)*.025:0),wantZ=Math.sin(time*.8+h.phase)*.018+(move>0?Math.sin(h.walk)*.05*move:0);
-    w[2]+=((wantX-w[0])*38-w[2]*6)*t;w[3]+=((wantZ-w[1])*38-w[3]*6)*t;w[0]+=w[2]*t;w[1]+=w[3]*t;
-    B.hem.rotation.set(w[0],0,w[1])}
+  /* the mouth works while a figure is speaking */
+  {const talking=h.speaking>0||act&&(act.name==='talk'||act.name==='argue'||act.name==='cheer');
+    const want=talking?Math.max(0,Math.sin(time*13.7+h.phase)*.55+Math.sin(time*8.3+h.phase*2)*.45+.2):0;
+    h.jawOpen+=(want-h.jawOpen)*Math.min(1,dt*18);B.jaw.rotation.x=Math.min(1,h.jawOpen)*.075}
   /* eyes close for a moment every few seconds, and stay shut when a figure has fallen */
   if(h.lids.length){h.blinkIn-=dt;if(h.blinkIn<0){h.blinkIn=1.8+Math.random()*4;h.blinkT=.17}
     h.blinkT=Math.max(0,h.blinkT-dt);const shut=act&&act.name==='down'?1:h.blinkT>0?1-Math.abs(h.blinkT-.085)/.085:0;
     for(const lid of h.lids)lid.rotation.x=-.78+Math.max(0,Math.min(1,shut*1.3))*1.4}
-  updateCape(h,dt);
+  updateCape(h,dt);if(h.robe)updateHem(h,dt);
 }

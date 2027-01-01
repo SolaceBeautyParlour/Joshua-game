@@ -9,6 +9,8 @@ cloth.js, stage.js and spring.js. Replace the old files.
   and react.
 - Moses walks to the rock, strikes it, and water pours out and fills a pool.
 - Chapter 4 now shows Rahab and the two scouts, who were missing.
+- Robe and tunic hems are now simulated cloth, mouths move in speech,
+  and the Jericho army ranks turn and raise their arms in waves.
 
 ---------------------------------------------------------------------------
 

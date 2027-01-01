@@ -70,27 +70,39 @@ function ringworks(radius,skip){const m=mats(),list=[];
   return list}
 
 /* ---------- armies: one posed soldier baked to static geometry, then instanced ---------- */
-function bake(o,pose){const h=human({lod:true,plain:true,...o});h.fight=pose==='fight';for(let i=0;i<30;i++)animate(h,.05,0,pose==='raise'?{name:'raise',t:0}:null,false,i*.05);
-  h.g.updateMatrixWorld(true);const by=new Map(),v=new V3();
-  h.g.traverse(n=>{if(!n.isMesh||!n.visible)return;let g=n.geometry.clone();
-    if(n.isSkinnedMesh){n.skeleton.update();const p=g.attributes.position;for(let i=0;i<p.count;i++){v.fromBufferAttribute(n.geometry.attributes.position,i);n.applyBoneTransform(i,v);p.setXYZ(i,v.x,v.y,v.z)}g.deleteAttribute('skinIndex');g.deleteAttribute('skinWeight');g.computeVertexNormals()}
-    g.applyMatrix4(n.matrixWorld);if(g.index)g=g.toNonIndexed();const key=n.material.uuid+Object.keys(g.attributes).sort();if(!by.has(key))by.set(key,{mat:n.material,list:[]});by.get(key).list.push(g)});
-  return [...by.values()].map(e=>({mat:e.mat,geo:thin(mergeGeometries(e.list),.045)}))}
+/* Each soldier is baked in two poses with matching vertices, so the ranks can move between them. */
+function bake(o,pose,other){const h=human({lod:true,plain:true,...o});let time=0;
+  const snap=pose=>{h.fight=pose==='fight';for(let i=0;i<30;i++)animate(h,.05,0,pose==='raise'?{name:'raise',t:0}:null,false,time+=.05);
+    h.g.updateMatrixWorld(true);const by=new Map(),v=new V3();
+    h.g.traverse(n=>{if(!n.isMesh||!n.visible)return;let g=n.geometry.clone();
+      if(n.isSkinnedMesh){n.skeleton.update();const p=g.attributes.position;for(let i=0;i<p.count;i++){v.fromBufferAttribute(n.geometry.attributes.position,i);n.applyBoneTransform(i,v);p.setXYZ(i,v.x,v.y,v.z)}g.deleteAttribute('skinIndex');g.deleteAttribute('skinWeight');g.computeVertexNormals()}
+      g.applyMatrix4(n.matrixWorld);if(g.index)g=g.toNonIndexed();const key=n.material.uuid+Object.keys(g.attributes).sort();if(!by.has(key))by.set(key,{mat:n.material,list:[]});by.get(key).list.push(g)});
+    return [...by.values()].map(e=>({mat:e.mat,geo:mergeGeometries(e.list)}))};
+  const first=snap(pose),second=snap(other);
+  return first.map((e,i)=>{const two=second[i]?.geo.attributes.position;
+    e.geo.setAttribute('pose2',two&&two.count===e.geo.attributes.position.count?two:e.geo.attributes.position.clone());
+    return{mat:e.mat,geo:thin(e.geo,.045)}})}
 /* Far-off soldiers need far fewer triangles: snap vertices to a grid and drop the ones that collapse. */
 function thin(g,cell){const p=g.attributes.position;if(p.count<4500)return g;const at=new Map(),rep=new Int32Array(p.count),keep=[];
   for(let i=0;i<p.count;i++){const k=Math.round(p.getX(i)/cell)+','+Math.round(p.getY(i)/cell)+','+Math.round(p.getZ(i)/cell);if(!at.has(k))at.set(k,i);rep[i]=at.get(k)}
   for(let i=0;i<p.count;i+=3){const a=rep[i],b=rep[i+1],c=rep[i+2];if(a!==b&&b!==c&&a!==c)keep.push(i,a,i+1,b,i+2,c)}
   const out=new THREE.BufferGeometry();for(const [name,at0] of Object.entries(g.attributes)){const n=at0.itemSize,arr=new at0.array.constructor(keep.length/2*n);
-    for(let v=0;v<keep.length;v+=2){const src=name==='position'?keep[v+1]:keep[v];for(let c=0;c<n;c++)arr[v/2*n+c]=at0.array[src*n+c]}out.setAttribute(name,new THREE.BufferAttribute(arr,n,at0.normalized))}
+    for(let v=0;v<keep.length;v+=2){const src=name==='position'||name==='pose2'?keep[v+1]:keep[v];for(let c=0;c<n;c++)arr[v/2*n+c]=at0.array[src*n+c]}out.setAttribute(name,new THREE.BufferAttribute(arr,n,at0.normalized))}
   g.dispose();return out}
 /* Ranks are instanced, so they shift their weight on the GPU, each soldier out of step with the next. */
 const swayTime={value:0},swayed=new Map();
 function swaying(mat){let m=swayed.get(mat);if(m)return m;m=mat.clone();m.onBeforeCompile=sh=>{sh.uniforms.uSway=swayTime;
-  sh.vertexShader='uniform float uSway;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-  float ph=instanceMatrix[3].x*1.7+instanceMatrix[3].z*2.3,up=max(0.,position.y-.9);
+  sh.vertexShader='uniform float uSway;\nattribute vec3 pose2;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  vec2 at=instanceMatrix[3].xz;float ph=at.x*1.7+at.y*2.3,up=max(0.,position.y-.9);
+  /* cheers roll through the ranks, and now and then one soldier lifts his spear on his own */
+  float wave=max(smoothstep(.45,.9,sin(uSway*1.1-at.y*.22+at.x*.05+fract(ph)*.9)),smoothstep(.93,1.,sin(uSway*.47+ph*3.7)));
+  transformed=mix(transformed,pose2,wave);
+  /* shoulders turn as each man looks about him */
+  float turn=(sin(uSway*.41+ph*2.1)+sin(uSway*.97+ph*.7)*.4)*.3*smoothstep(.85,1.35,position.y);
+  transformed.xz=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*transformed.xz;
   transformed.x+=sin(uSway*(.9+fract(ph)*.7)+ph)*.07*up;
   transformed.z+=sin(uSway*.63+ph*1.9)*.05*up;
-  transformed.y+=max(0.,sin(uSway*.31+ph*3.1)-.93)*1.6*up;`)};
+  transformed.y+=max(0.,sin(uSway*3.1+ph*3.1))*.07*wave;`)};
   m.customProgramCacheKey=()=>'sway';swayed.set(mat,m);return m}
 function crowd(parent,parts,spots,log){if(log)for(const s of spots)if(!s.y)log.push({x:s.x,z:s.z,r:.4});const d=new THREE.Object3D();for(const {geo,mat} of parts){const im=new THREE.InstancedMesh(geo,swaying(mat),spots.length);im.userData.noCollide=true;
   spots.forEach((s,i)=>{d.position.set(s.x,s.y||0,s.z);d.rotation.set(0,s.ry||0,0);d.scale.setScalar(s.s||1);d.updateMatrix();im.setMatrixAt(i,d.matrix)});im.castShadow=false;im.frustumCulled=false;im.userData.gfx=true;parent.add(im)}}
@@ -107,9 +119,9 @@ export function createJericho(scene,WALL,RAHAB){
     poses.forEach((pose,k)=>{const foes=[],top=[];
       for(let i=k;i<n;i+=3){const col=i%16,row=(i/16)|0;foes.push({x:(col-7.5)*2.5+rr(-.7,.7)+(col<8?-3:3),z:-24.5-row*3+rr(-.8,.8),ry:rr(-.35,.35),s:rr(.96,1.06)})}
       for(let i=k;i<(n>30?24:12);i+=3){const s=i%2?1:-1;top.push({x:s*(14+(i>>1)*2.6),y:11.25,z:-42.3+rr(-.5,.5),ry:rr(-.2,.2)})}
-      crowd(armies,bake(FOE,pose),[...foes,...top],spots);
+      crowd(armies,bake(FOE,pose,pose==='raise'?'idle':'raise'),[...foes,...top],spots);
       const own=[];for(let i=k;i<n*.6;i+=3){const s=i%2?1:-1;own.push({x:s*rr(19,27),z:rr(-20,34),ry:Math.PI-s*rr(.1,.6),s:rr(.96,1.05)})}
-      crowd(armies,bake(FRIEND,pose),own,spots)});
+      crowd(armies,bake(FRIEND,pose,pose==='raise'?'idle':'raise'),own,spots)});
     // standards carried by the Israelite ranks
     const b=Batch(),m=mats();for(const s of[-1,1])for(const z of[-12,8,26]){const x=s*(23+(z%3));b.add(new THREE.CylinderGeometry(.07,.09,5.4,8),m.wood,x,2.7,z);b.add(box(1.5,.1,.1),m.wood,x,5.2,z);b.flag(m.blue,1.3,2.6,x,3.85,z+.08)}
     b.flush(armies,true)}
