@@ -92,9 +92,12 @@ const SURF={
   leaf:{map:null,s:1,sss:1.1,rim:.2,wet:.7},
   /* characters: the pattern is pinned to the body, not the world */
   skin:{map:'skin',s:13,bump:.13,sss:.5,rim:.5,wet:.16,body:1},
+  /* photographed skin and woven robes carry their own colour, so nothing is painted over them */
+  flesh:{sss:.42,rim:.3,wet:.03,body:1},
+  fabric:{sss:.14,rim:.45,wet:.5,body:1},
   wear:{map:'cloth',s:2.6,bump:.55,sss:.18,rim:.6,wet:.5,body:1},
   leather:{map:'leather',s:4,bump:.6,rim:.55,wet:.6,body:1},
-  armor:{map:'metal',s:2.2,bump:.6,rim:.6,wet:.5,metal:1,body:1},
+  armor:{map:'metal',s:2.2,bump:.6,rim:.25,wet:.25,metal:1,body:1},
   hair:{map:null,s:1,sss:.35,rim:.45,wet:.12,body:1},
   mountain:{map:'rock',s:.028,bump:2.2,rim:.08,wet:.2}
 };
@@ -142,7 +145,8 @@ export function surface(mat,kind){
       diffuseColor.rgb*=sa.rgb*2.;`:'vec3 orm=vec3(1.,.7,0.);'}
       ${K.body?'':'diffuseColor.rgb*=.82+.36*rn(vW.xz*.21+vW.y*.17)*.6+.36*rn(vW.xz*.83-vW.y*.6)*.4;'}
       float cavity=orm.r;
-      ${K.body||K.ground?'':'cavity*=mix(.5,1.,smoothstep(0.,.75,vW.y));'}
+      ${kind==='fabric'?'if(!gl_FrontFacing)diffuseColor.rgb*=.38;':''}
+      ${K.body||K.ground?'':'cavity*=mix(.76,1.,smoothstep(0.,.75,vW.y));'}
       /* rain: darken, gloss, and pool in the low places of flat ground */
       float wet=uWet*${f(K.wet)},pool=0.;
       vec3 gn=normalize(cross(dFdx(vW),dFdy(vW)));
@@ -173,8 +177,8 @@ export function surface(mat,kind){
       #if NUM_DIR_LIGHTS > 0
       vec3 L=directionalLights[0].direction,sc=directionalLights[0].color;float back=clamp(dot(-V,L),0.,1.);
       /* light coming through thin things */
-      outgoingLight+=diffuseColor.rgb*sc*${f(K.sss)}*(pow(back,3.)*.55+clamp(-dot(normal,L),0.,1.)*.2)*${kind==='skin'?'vec3(1.,.36,.22)':'vec3(1.)'};
-      ${kind==='skin'?'outgoingLight+=diffuseColor.rgb*sc*vec3(.16,.03,.02)*pow(1.-clamp(abs(dot(normal,L)),0.,1.),3.);':''}
+      outgoingLight+=diffuseColor.rgb*sc*${f(K.sss)}*(pow(back,3.)*.55+clamp(-dot(normal,L),0.,1.)*.2)*${kind==='skin'||kind==='flesh'?'vec3(1.,.36,.22)':'vec3(1.)'};
+      ${kind==='skin'||kind==='flesh'?'outgoingLight+=diffuseColor.rgb*sc*vec3(.16,.03,.02)*pow(1.-clamp(abs(dot(normal,L)),0.,1.),3.);':''}
       /* a thin cold edge, strongest against the light */
       outgoingLight+=uRim*fr*${f(K.rim)}*(.22+back*1.1)*cavity*(.4+.6*length(sc)*.35);
       if(under>0.)outgoingLight+=sc*caustic(vW.xz)*diffuseColor.rgb*.9;
@@ -354,15 +358,26 @@ const GRADE=`varying vec2 v;uniform sampler2D tColor;uniform float uTime,storm,e
 vec3 aces(vec3 c){const mat3 i=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777),o=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
   c=i*(c*exposure/.6);vec3 a=c*(c+.0245786)-.000090537,b=c*(.983729*c+.4329510)+.238081;return clamp(o*(a/b),0.,1.);}
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
+vec3 squash(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
+vec3 unsquash(vec3 c){return c/max(1.-max(c.r,max(c.g,c.b)),.04);}
+vec3 sq(vec2 p){return squash(texture2D(tColor,p).rgb);}
 void main(){vec2 uv=v;
   /* a few drops running down the lens */
   float drop=0.;if(storm>.5){vec2 g=vec2(uv.x*aspect*7.,uv.y*7.),i=floor(g),f=fract(g)-.5;float r=h(i);
     if(r>.93){float t=fract(uTime*.11+h(i+4.));vec2 d=f-vec2((h(i+1.)-.5)*.6,.3-t*.5);d.y*=.8;float m=smoothstep(.13,.04,length(d))*(1.-t);uv-=d*m*.06;drop=m;}}
   vec2 q=v-.5;vec2 ca=q*dot(q,q)*.006*storm;
   vec3 c=vec3(texture2D(tColor,uv+ca).r,texture2D(tColor,uv).g,texture2D(tColor,uv-ca).b);
-  /* gentle sharpening */
-  vec3 around=(texture2D(tColor,uv+vec2(px.x,0.)).rgb+texture2D(tColor,uv-vec2(px.x,0.)).rgb+texture2D(tColor,uv+vec2(0.,px.y)).rgb+texture2D(tColor,uv-vec2(0.,px.y)).rgb)*.25;
-  c=max(c+(c-around)*.28,0.);
+  /* smooth jagged edges (FXAA), and sharpen only where there is no edge */
+  vec3 nw=sq(uv+vec2(-px.x,-px.y)),ne=sq(uv+vec2(px.x,-px.y)),sw=sq(uv+vec2(-px.x,px.y)),se=sq(uv+px),mm=squash(c);
+  float lnw=lum(nw),lne=lum(ne),lsw=lum(sw),lse=lum(se),lm=lum(mm);
+  float lo=min(lm,min(min(lnw,lne),min(lsw,lse))),hi=max(lm,max(max(lnw,lne),max(lsw,lse)));
+  if(hi-lo>max(.025,hi*.1)){
+    vec2 d=vec2(-((lnw+lne)-(lsw+lse)),(lnw+lsw)-(lne+lse));
+    d=clamp(d/(min(abs(d.x),abs(d.y))+max((lnw+lne+lsw+lse)*.03,.008)),-6.,6.)*px;
+    vec3 A=.5*(sq(uv+d*(1./3.-.5))+sq(uv+d*(2./3.-.5))),B=A*.5+.25*(sq(uv-d*.5)+sq(uv+d*.5));
+    float lb=lum(B);vec3 f=(lb<lo||lb>hi)?A:B;c=unsquash(f);
+  }else{vec3 around=unsquash((nw+ne+sw+se)*.25);c=max(c+(c-around)*.22,0.);}
   c=aces(c)+drop*.05;
   c=mix(c,pow(c,vec3(1./2.2)),1.);
   float l=dot(c,vec3(.2126,.7152,.0722));
@@ -403,7 +418,7 @@ export function createRealism({renderer,scene,cam,sun,hemi,sky,skyU,cfg,textures
     rt=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthTexture:depth,samples:quality==='high'?4:0});
     const half={type:THREE.HalfFloatType,depthBuffer:false};
     rtAO=new THREE.WebGLRenderTarget(2,2,half);rtFog=new THREE.WebGLRenderTarget(2,2,half);rtComp=new THREE.WebGLRenderTarget(4,4,half);
-    bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.55,.62,.86);
+    bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.55,.6,.96);
     const d=()=>({tDepth:{value:depth},invProj:{value:new THREE.Matrix4()},invView:{value:new THREE.Matrix4()}});
     mats={ao:pass(AO,{...d(),px:{value:new THREE.Vector2()},proj:{value:1}}),
       fog:pass(FOG,{...d(),uTime:U.time,density:{value:.02},sunOn:{value:0},eye:{value:new V3()},fogColor:{value:new C()},sunColor:{value:new C()},sunDir:{value:new V3(0,1,0)},

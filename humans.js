@@ -1,8 +1,7 @@
 import {CLIPS} from './clips.js';
-/* Characters: MakeHuman base mesh and skin weights (CC0), dressed and animated in code. */
+/* Characters: MakeHuman body, skin textures, eyes, brows, hair and robes (all CC0), dressed and animated in code. */
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {expression} from './anime.js';
 import {createCape,updateCape,createHem,updateHem,HEMS} from './cloth.js';
 import {surface} from './realism.js';
 const V3=THREE.Vector3, Q=THREE.Quaternion, C=THREE.Color;
@@ -11,9 +10,20 @@ export async function loadHumans(){
   DATA=await fetch('chars.json').then(r=>r.json());
   const t=atob(DATA.bin),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);
   BIN=u.buffer;delete DATA.bin;
-
+  await Promise.all(Object.keys(DATA.tex).map(async name=>{const img=new Image();img.src=DATA.tex[name];await img.decode();IMG[name]=img;delete DATA.tex[name]}));
+  const s2m=arr(Uint16Array,DATA.s2m),Fs=arr(Uint16Array,DATA.Fs);
+  DATA.tri={Fs,F:Uint16Array.from(Fs,i=>s2m[i]),uv:arr(Uint16Array,[DATA.uv[0],DATA.uv[1]*2]),s2m};
+  DATA.tri.uv=arr(Float32Array,DATA.uv);
 }
 const arr=(T,[off,n])=>new T(BIN,off,n);
+/* positions and offsets are stored as 16-bit steps */
+const num=d=>d.length>2?Float32Array.from(arr(Int16Array,d),v=>v/d[2]):arr(Float32Array,d);
+const sparse=d=>({i:arr(Uint16Array,d.i),d:num(d.d)});
+const IMG={},texs={};
+function tex(name,{srgb=true,repeat=false}={}){
+  let t=texs[name];if(t)return t;t=texs[name]=new THREE.Texture(IMG[name]);
+  t.flipY=false;if(srgb)t.colorSpace=THREE.SRGBColorSpace;if(repeat)t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;t.needsUpdate=true;return t;
+}
 let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const noise3=(x,y,z)=>{const s=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return s-Math.floor(s)};
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
@@ -40,18 +50,17 @@ function bumpNormal(cells,octaves,depth){
 const real=(kind,p)=>surface(new THREE.MeshStandardMaterial({side:THREE.DoubleSide,roughness:.8,...p}),kind);
 const matte=real('wear',{vertexColors:true});
 const metal=real('armor',{vertexColors:true,metalness:.85,roughness:.35});
-const skinMat=real('skin',{vertexColors:true,roughness:.55});
-const hairMat=real('hair',{vertexColors:true,roughness:.48});
-let eyeMat;const eyeGeo={};
-function eyes(){ if(eyeMat)return eyeMat;
-  const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');x.scale(4,4);
-  x.fillStyle='#b9ada3';x.fillRect(0,0,256,128);
-  for(const [r,col] of[[20,'#1b0e06'],[17,'#3a1f0e'],[12,'#56321a'],[7,'#070302']]){x.beginPath();x.arc(64,64,r,0,7);x.fillStyle=col;x.fill()}
-  for(let i=0;i<90;i++){const a=i/90*7,k=noise3(i,3,1);x.strokeStyle=k>.5?'rgba(190,125,55,.45)':'rgba(20,8,2,.5)';x.lineWidth=.5;x.beginPath();x.moveTo(64+Math.cos(a)*7,64+Math.sin(a)*7);x.lineTo(64+Math.cos(a)*(12+k*5),64+Math.sin(a)*(12+k*5));x.stroke()}
-  x.beginPath();x.arc(59,58,3,0,7);x.fillStyle='#fff';x.fill();
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return eyeMat=new THREE.MeshPhysicalMaterial({map:t,roughness:.3,clearcoat:1,clearcoatRoughness:.06});
-}
-
+const mats={},once=(key,make)=>mats[key]||(mats[key]=make());
+/* the texture's own tone, shifted towards the complexion chosen for this figure */
+function tintFor(hex,skinName){const a=DATA.skinAvg[skinName],avg=new C().setRGB(a[0],a[1],a[2],THREE.SRGBColorSpace),want=new C(hex).lerp(avg,.22);
+  return new C(Math.min(1.35,want.r/avg.r),Math.min(1.3,want.g/avg.g),Math.min(1.3,want.b/avg.b))}
+const skinFor=(name,hex)=>once('skin|'+name+'|'+hex,()=>{const m=real('flesh',{map:tex('skin_'+name),roughness:.56});m.color.copy(tintFor(hex,name));return m});
+const robeMat=hex=>once('robe|'+hex,()=>{const m=real('fabric',{map:tex('cloth',{repeat:true}),roughness:.86,vertexColors:true});m.color.set(hex);return m});
+const hairFor=(style,hex)=>once(style+'|'+hex,()=>{const m=new THREE.MeshStandardMaterial({map:tex(style),color:hex,roughness:.62,alphaTest:.42,side:THREE.DoubleSide});
+  m.color.multiplyScalar(1.15);m.alphaToCoverage=true;return m});
+const browFor=hex=>once('brow|'+hex,()=>new THREE.MeshStandardMaterial({map:tex('brow'),color:hex,roughness:.7,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
+const lashMat=()=>once('lash',()=>new THREE.MeshStandardMaterial({map:tex('lash'),color:0x140c08,roughness:.6,alphaTest:.3,side:THREE.DoubleSide,alphaToCoverage:true}));
+const eyeMat=()=>once('eyes',()=>new THREE.MeshStandardMaterial({map:tex('eyes'),color:0xffffff,roughness:.1,alphaTest:.6,emissive:0xffffff,emissiveIntensity:.045,emissiveMap:tex('eyes')}));
 /* ---------- geometry helpers ---------- */
 function Build(){return {p:[],c:[],u:[],si:[],sw:[],idx:[]}}
 function addVert(b,p,col,si,sw){b.p.push(p.x,p.y,p.z);b.c.push(col.r,col.g,col.b);b.u.push(Math.atan2(p.x,p.z)*1.6,p.y*9);if(si){b.si.push(...si);b.sw.push(...sw)}return b.p.length/3-1}
@@ -65,13 +74,24 @@ function shade(hex,p,amt=.14,scale=90){const k=1+(noise3(Math.round(p.x*scale),M
 const variants={};
 function variant(name){
   if(variants[name])return variants[name];
-  const d=DATA.variants[name],P=arr(Float32Array,d.P),F=arr(Uint16Array,DATA.F),n=P.length/3,N=new Float32Array(n*3);
-  const a=new V3(),b=new V3(),c=new V3();
+  const d=DATA.variants[name],P=num(d.P),F=DATA.tri.F,n=P.length/3;
+  const J={};for(const k in d.j)J[k]=new V3(...d.j[k]);
+  return variants[name]={P,N:normals(P,F),J,n,skin:d.skin,blink:sparse(d.blink),jaw:sparse(d.jaw),fist:{L:sparse(d.fistL),R:sparse(d.fistR)}};
+}
+function normals(P,F){
+  const N=new Float32Array(P.length),a=new V3(),b=new V3(),c=new V3();
   for(let i=0;i<F.length;i+=3){a.fromArray(P,F[i]*3);b.fromArray(P,F[i+1]*3);c.fromArray(P,F[i+2]*3);c.sub(b);a.sub(b);c.cross(a);
     for(let k=0;k<3;k++){const v=F[i+k]*3;N[v]+=c.x;N[v+1]+=c.y;N[v+2]+=c.z}}
-  for(let i=0;i<n;i++){const l=Math.hypot(N[i*3],N[i*3+1],N[i*3+2])||1;N[i*3]/=l;N[i*3+1]/=l;N[i*3+2]/=l}
-  const J={};for(const k in d.j)J[k]=new V3(...d.j[k]);
-  return variants[name]={P,N,J,n};
+  for(let i=0;i<N.length;i+=3){const l=Math.hypot(N[i],N[i+1],N[i+2])||1;N[i]/=l;N[i+1]/=l;N[i+2]/=l}
+  return N;
+}
+/* the same body with the hands closed round whatever they hold */
+const posed={};
+function gripping(name,right,left){
+  const v=variant(name);if(!right&&!left)return v;const key=name+right+left;if(posed[key])return posed[key];
+  const P=v.P.slice();
+  for(const [on,s] of[[right,'R'],[left,'L']])if(on){const {i,d}=v.fist[s];for(let k=0;k<i.length;k++)for(let c=0;c<3;c++)P[i[k]*3+c]+=d[k*3+c]}
+  return posed[key]={...v,P,N:normals(P,DATA.tri.F)};
 }
 const BONE=()=>Object.fromEntries(DATA.bones.map((b,i)=>[b,i]));
 
@@ -92,7 +112,8 @@ function subdivide(V,tris,pick){
     const w=new Map();for(const v of[A,C2])v.si.forEach((bone,i)=>{if(v.sw[i])w.set(bone,(w.get(bone)||0)+v.sw[i]/2)});
     const top=[...w].sort((x,y)=>y[1]-x[1]).slice(0,4),sum=top.reduce((s,x)=>s+x[1],0)||1,si=[0,0,0,0],sw=[0,0,0,0];
     top.forEach(([bone,x],i)=>{si[i]=bone;sw[i]=Math.round(x/sum*255)});
-    m=V.push({p,n,si,sw,head:A.head&&C2.head})-1;mids.set(q,m);return m};
+    const avg=k=>A[k]&&C2[k]?A[k].map((x,i)=>(x+C2[k][i])/2):undefined;
+    m=V.push({p,n,si,sw,head:A.head&&C2.head,uv:avg('uv'),blink:avg('blink'),jaw:avg('jaw')})-1;mids.set(q,m);return m};
   const out=[];
   tris.forEach((t,k)=>{const [a,b,c]=t;if(!chosen[k]){out.push(t);return}const d=mid(a,b),e=mid(b,c),f=mid(c,a);out.push([a,d,f],[d,b,e],[f,e,c],[d,e,f])});
   return out}
@@ -100,12 +121,14 @@ function subdivide(V,tris,pick){
 /* outfit -> skinned geometries (skin, cloth, metal) */
 const outfits={};
 function outfit(o){
-  const fine=!o.lod&&o.variant!=='soldier'&&o.variant!=='brute';
-  const key=JSON.stringify([o.plain,fine,o.variant,o.lod,o.skin,o.tunic,o.armor,o.long,o.sash,o.helmet,o.greaves,o.hair,o.beard]);
+  const right=o.sword!=null||!!o.spear||!!o.staff,left=o.shield!=null;
+  const key=JSON.stringify([o.variant,o.lod,o.tunic,o.armor,o.long,o.sash,o.helmet,o.greaves,right,left]);
   if(outfits[key])return outfits[key];
-  const v=variant(o.variant),{P,N,J}=v,B=BONE(),si=arr(Uint8Array,DATA.si),sw=arr(Uint8Array,DATA.sw);
-  let F=arr(Uint16Array,DATA.F);
-  if(o.lod){const lu=arr(Uint16Array,DATA.lod);F=Array.from(arr(Uint16Array,DATA.FL),i=>lu[i])}
+  const v=gripping(o.variant,right,left),{P,N,J}=v,B=BONE(),si=arr(Uint8Array,DATA.si),sw=arr(Uint8Array,DATA.sw);
+  const F=o.lod?arr(Uint16Array,DATA.lod):DATA.tri.F;
+  /* a long unarmoured garment is a properly cut robe, not a shell of the body */
+  const robe=!o.lod&&o.long&&o.armor==null&&o.tunic!=null?(o.variant==='woman'?'dress':'robe'):null;
+  const under=robe&&DATA.under[robe]?new Set(arr(Uint16Array,DATA.under[robe])):null;
   const pos=i=>new V3().fromArray(P,i*3),nrm=i=>new V3().fromArray(N,i*3);
   const dom=i=>DATA.bones[si[i*4]];
   const along=(i,a,b)=>{const d=J[b].clone().sub(J[a]);return pos(i).sub(J[a]).dot(d)/d.lengthSq()};
@@ -119,8 +142,8 @@ function outfit(o){
   const isSandal=i=>P[i*3+1]<.085;
   const isGreave=i=>['L','R'].some(s=>dom(i)==='shin'+s&&P[i*3+1]>.1&&P[i*3+1]<J.shinL.y-.05);
   const matteB=Build(),metalB=Build();
-  /* the extra bones added in human(): the hem ring, then the jaw */
-  const HEM=DATA.bones.length,JAW=HEM+HEMS;
+  /* the extra bones added in human(): the hem ring */
+  const HEM=DATA.bones.length;
   function shell(out,pred,thick,color,{smoothing=0,noise=.14,fold=0,neckline=false,drape=false}={}){
     const map=new Map(),verts=[],tri=[];
     for(let f=0;f<F.length;f+=3){if(!(pred(F[f])&&pred(F[f+1])&&pred(F[f+2])))continue;
@@ -143,45 +166,36 @@ function outfit(o){
     pts.forEach((p,k)=>{const i=verts[k];addVert(out,p,typeof color==='function'?color(p,i):shade(color,p,noise),[...si.subarray(i*4,i*4+4)],[...sw.subarray(i*4,i*4+4)])});
     for(const t of tri)out.idx.push(base+t);
   }
-  /* skin with painted face */
-  const skin=new C(o.skin??0xa06c4a),eye=J.eyeL,mouth=J.mouth,front=eye.z;
-  const hairCol=new C(o.hair??0x1c100a),beardCol=o.beard!=null?new C(o.beard):null;
-  const paint=(p,onHead)=>{if(!o.plain)return skin.clone();const col=skin.clone().multiplyScalar(.94+noise3(p.x*310,p.y*310,p.z*310)*.1+noise3(Math.round(p.x*40),Math.round(p.y*40),7)*.06);
-    const ax=Math.abs(p.x);
-    if(p.y>mouth.y-.1){
-      const lip=Math.hypot(p.x/.03,(p.y-mouth.y)/.012);if(lip<1&&p.z>mouth.z)col.lerp(new C(o.variant==='woman'?0x8e3a34:0x7c4138),.7*(1-lip*lip*.5));
-      const cheek=Math.hypot(ax-.045,p.y-(eye.y-.035));if(cheek<.025&&p.z>front-.03)col.lerp(new C(0xa8503c),(1-cheek/.025)*.22);
-      const brow=Math.abs(p.y-(eye.y+.021-(ax-.034)**2*5));if(brow<.0075&&ax>.01&&ax<.062&&p.z>front-.012)col.lerp(hairCol,.9*(1-brow/.009));
-      const lid=Math.hypot((ax-eye.x)/.022,(p.y-eye.y)/.012);if(lid<1.15&&p.z>front-.004)col.multiplyScalar(.72);
-      const scalp=p.y>eye.y+.062+Math.max(0,p.z-front+.02)*.2||(p.z<front-.085&&p.y>eye.y-.045)||(ax>.064&&p.z<front-.05&&p.y>eye.y-.015);
-      if(scalp&&onHead)col.lerp(hairCol,.88);
-      if(beardCol&&p.y<mouth.y+.012&&p.y>mouth.y-.085&&p.z>front-.075&&lip>1.1)col.lerp(beardCol,.82);
-      else if(beardCol&&Math.abs(p.y-mouth.y-.016)<.006&&ax<.032&&p.z>mouth.z)col.lerp(beardCol,.8);
-    }
-    return col};
+  /* skin: the scanned-style texture over the body, less whatever the clothes hide */
   const covered=i=>{const y=P[i*3+1];return (torso(i)&&y>hipY&&y<neckY-.07)||(o.long&&y<hipY&&y>.25&&Math.abs(P[i*3])<.22&&!dom(i).includes('arm')&&!dom(i).includes('hand'))};
-  const isHidden=i=>{const y=P[i*3+1];return (torso(i)&&y>hipY-.07&&y<neckY-(o.plain&&Math.abs(P[i*3])<.13?.085:.005))||sleeve(i,.4)||(dom(i).startsWith('thigh')&&y>hipY-.1)};
-  const skinB=Build();
-  {const map=new Map(),V=[];let tris=[];
-    for(let f=0;f<F.length;f+=3){if(covered(F[f])&&covered(F[f+1])&&covered(F[f+2]))continue;
-      /* the tunic is cut from exactly these triangles, so the skin beneath is never seen and would only show through */
-      if(o.tunic!=null&&isHidden(F[f])&&isHidden(F[f+1])&&isHidden(F[f+2]))continue;
-      /* the anime head brings its own face; a smooth neck (added in human) joins it to the shoulders */
-      const high=i=>P[i*3+1]>neckY-.045&&Math.abs(P[i*3])<.1;
-      if(!o.plain&&high(F[f])&&high(F[f+1])&&high(F[f+2]))continue;
-      if(!o.plain&&dom(F[f])==='head'&&dom(F[f+1])==='head'&&dom(F[f+2])==='head')continue;
-      tris.push([0,1,2].map(k=>{const i=F[f+k];let m=map.get(i);if(m===undefined){m=V.push({p:pos(i),n:nrm(i),si:[...si.subarray(i*4,i*4+4)],sw:[...sw.subarray(i*4,i*4+4)],head:dom(i)==='head'})-1;map.set(i,m)}return m}))}
-    if(!o.lod)tris=subdivide(V,tris);
-    if(fine)tris=subdivide(V,tris,v=>v.head);
-    for(const v of V){const col=paint(v.p,v.head);let si_=v.si,sw_=v.sw;const p=v.p,ax=Math.abs(p.x);
-      if(o.plain&&v.head){
-        /* chin and lower lip drop with the jaw */
-        const k=smooth((mouth.y-p.y)/.003)*smooth((p.y-mouth.y+.085)/.035)*smooth((.06-ax)/.03)*smooth((p.z-mouth.z+.075)/.05);
-        if(k>.02){const a=v.si.map((id,i)=>[id,v.sw[i]]).sort((a,b)=>b[1]-a[1]);const j=Math.round(k*255);si_=[a[0][0],a[1][0],a[2][0],JAW];const rest=(255-j)/((a[0][1]+a[1][1]+a[2][1])||1);sw_=[Math.round(a[0][1]*rest),Math.round(a[1][1]*rest),Math.round(a[2][1]*rest),j]}
-        if(ax<.024&&Math.abs(p.y-mouth.y)<.007&&p.z<mouth.z-.005)col.multiplyScalar(.18)}
-      addVert(skinB,v.p,col,si_,sw_)}
-    for(const t of tris)skinB.idx.push(...t);}
-  if(o.tunic!=null)shell(matteB,isTunic,o.armor!=null?.009:o.variant==='woman'?.018:.015,o.tunic,{fold:.0035,smoothing:o.lod?2:6,noise:o.plain?.2:.05,neckline:true,drape:o.variant!=='woman'&&o.armor==null});
+  const isHidden=i=>{const y=P[i*3+1];return (torso(i)&&y>hipY-.07&&y<neckY-(Math.abs(P[i*3])<.13?.085:.005))||sleeve(i,.4)||(dom(i).startsWith('thigh')&&y>hipY-.1)};
+  let skinG;
+  {const {Fs,uv,s2m}=DATA.tri,map=new Map(),V=[];let tris=[];
+    const blink=delta(v.blink),jaw=delta(v.jaw),head=DATA.bones.indexOf('head');
+    const count=o.lod?F.length:Fs.length;
+    for(let f=0;f<count;f+=3){
+      const m=[0,1,2].map(k=>o.lod?F[f+k]:s2m[Fs[f+k]]);
+      if(robe){/* under a gown only the head, throat, hands and legs are ever seen */
+        const inside=i=>{const y=P[i*3+1];if(torso(i))return !(Math.abs(P[i*3])<.065&&P[i*3+2]>J.neck.z&&y>neckY-.12)&&y<neckY+.012;return sleeve(i,.8)||(under.has(i)&&y<neckY-.11)};
+        if(inside(m[0])&&inside(m[1])&&inside(m[2]))continue}
+      else{if(covered(m[0])&&covered(m[1])&&covered(m[2]))continue;
+        /* the tunic is cut from exactly these triangles, so the skin beneath is never seen and would only show through */
+        if(o.tunic!=null&&isHidden(m[0])&&isHidden(m[1])&&isHidden(m[2]))continue}
+      tris.push([0,1,2].map(k=>{const i=o.lod?m[k]:Fs[f+k],mh=m[k];let n=map.get(i);if(n===undefined){
+        n=V.push({p:pos(mh),n:nrm(mh),si:[...si.subarray(mh*4,mh*4+4)],sw:[...sw.subarray(mh*4,mh*4+4)],head:si[mh*4]===head,mh,
+          uv:o.lod?undefined:[uv[i*2],uv[i*2+1]],blink:blink.get(mh)||[0,0,0],jaw:jaw.get(mh)||[0,0,0]})-1;map.set(i,n)}return n}))}
+    /* round off the face, where it is looked at closely */
+    if(!o.lod)tris=subdivide(V,tris,x=>x.head);
+    skinG=new THREE.BufferGeometry();
+    const attr=(get,size,T=Float32Array)=>new THREE.BufferAttribute(T.from({length:V.length*size},(_,i)=>get(V[(i/size)|0])[i%size]),size);
+    skinG.setAttribute('position',attr(x=>x.p.toArray(),3));skinG.setAttribute('normal',attr(x=>x.n.toArray(),3));
+    skinG.setAttribute('skinIndex',attr(x=>x.si,4,Uint8Array));const w=attr(x=>x.sw,4,Uint8Array);w.normalized=true;skinG.setAttribute('skinWeight',w);
+    if(o.lod){ /* distant figures take one colour per point from the texture */
+      const col=sampled(v.skin);skinG.setAttribute('color',attr(x=>col(x.mh),3))}
+    else{skinG.setAttribute('uv',attr(x=>x.uv,2));
+      skinG.morphAttributes.position=[attr(x=>x.blink,3),attr(x=>x.jaw,3)];skinG.morphTargetsRelative=true}
+    skinG.setIndex(tris.flat())}
+  if(!robe&&o.tunic!=null)shell(matteB,isTunic,o.armor!=null?.009:o.variant==='woman'?.018:.015,o.tunic,{fold:.0035,smoothing:o.lod?2:6,noise:.2,neckline:true,drape:o.variant!=='woman'&&o.armor==null});
   if(o.armor!=null){
     shell(metalB,isCuirass,.024,(p)=>{const band=Math.abs(p.y-waist-.06)<.02||p.y>neckY-.075||Math.abs(p.x)<.008;
       /* moulded chest and abdomen, painted as shadow lines */
@@ -190,15 +204,17 @@ function outfit(o){
         if(p.y<J.chest.y-.04){if(ax<.012||Math.abs(((p.y-waist)%.065)-.032)<.007&&ax<.075)k=.62}}
       else if(ax<.016)k=.6;
       return shade(band?0xd9a94a:o.armor,p,.28,60).multiplyScalar(k)},{smoothing:o.lod?2:3});
-    shell(metalB,isShoulder,.028,(p)=>shade(p.y>J.uarmL.y+.02?0xd9a94a:o.armor,p,.12),{smoothing:2});
+    shell(metalB,isShoulder,.014,(p)=>shade(p.y>J.uarmL.y+.02?0xd9a94a:o.armor,p,.12),{smoothing:2});
     shell(metalB,isBracer,.012,o.armor,{smoothing:1});
-  }else shell(matteB,isBracer,.006,0x4a2c16);
+  }else if(!robe)shell(matteB,isBracer,.006,0x4a2c16);
   if(o.greaves!=null)shell(metalB,isGreave,.011,o.greaves,{smoothing:2});
   shell(matteB,isSandal,.008,0x3a2313,{smoothing:1});
   shell(matteB,i=>['L','R'].some(s=>dom(i)==='shin'+s)&&P[i*3+1]<.34&&Math.floor(P[i*3+1]*26)%2===0,.005,0x3a2313);
 
   /* skirt: rings fitted to the body, weighted between hips and legs */
+  const cut=robe?partData(robe,o.variant):null;
   const R=(y,ang)=>{let r=0;const dx=Math.sin(ang),dz=Math.cos(ang);
+    if(cut){const Q=cut.P;for(let i=0;i<Q.length;i+=3){if(Math.abs(Q[i+1]-y)>.04||Math.abs(Q[i])>J.uarmL.x*1.02)continue;r=Math.max(r,Q[i]*dx+Q[i+2]*dz)}return r}
     for(let i=0;i<v.n;i+=2){if(Math.abs(P[i*3+1]-y)>.035)continue;const d=dom(i);if(d.includes('arm')||d.includes('hand')||d.includes('clav'))continue;
       r=Math.max(r,P[i*3]*dx+P[i*3+2]*dz)}return r};
   function loft(out,y0,y1,rows,seg,extra,flare,colorFn,weightFn,pleat){
@@ -221,49 +237,121 @@ function outfit(o){
     if(o.long&&p.y<J.shinL.y){const t=smooth((J.shinL.y-p.y)/.25);return [[B.shinL,B.shinR,B.thighL,B.thighR],norm([side*t,(1-side)*t,side*(1-t),(1-side)*(1-t)])]}
     return [[B.hips,B.thighL,B.thighR,0],norm([1-leg,leg*side,leg*(1-side),0])]};
   const norm=a=>a.map(x=>Math.round(x*255));
-  if(o.tunic!=null){const lowY=o.long?.1:J.shinL.y+.1,seg=o.lod?20:40;
+  let robeG=null;
+  if(robe){
+    const {P:Q,uv,i:idx,si:rs,sw:rw}=cut,n=Q.length/3,b=Build();
+    for(let k=0;k<n;k++){const p=new V3(Q[k*3],Q[k*3+1],Q[k*3+2]);
+      let ids=[...rs.subarray(k*4,k*4+4)],w=[...rw.subarray(k*4,k*4+4)];
+      if(p.y<hipY)[ids,w]=hem(p,legW(p,smooth((hipY-p.y)/(hipY-.1))));
+      /* the cloth under the sash moves exactly as the sash does */
+      else if(Math.abs(p.y-waist)<.07&&Math.abs(p.x)<.24){ids=[B.hips,B.spine,0,0];w=[150,105,0,0]}
+      const low=p.y<.2?.86:1,fold=1-.14*Math.abs(Math.sin(Math.atan2(p.x,p.z)*8))*smooth((hipY-p.y)/.6);
+      addVert(b,p,new C(1,1,1).multiplyScalar(low*fold),ids,w);b.u[k*2]=uv[k*2]*5;b.u[k*2+1]=uv[k*2+1]*5}
+    b.idx=Array.from(idx);robeG=geom(b);
+    loft(matteB,waist+.04,waist-.04,2,32,.022,.002,(p)=>shade(o.sash??0x6b4a1f,p,.2),()=>[[B.hips,B.spine,0,0],[150,105,0,0]],0);
+  }
+  else if(o.tunic!=null){const lowY=o.long?.1:J.shinL.y+.1,seg=o.lod?20:40;
     loft(matteB,waist+.02,lowY,o.lod?6:12,seg,.018,o.long?.07:.045,(p,k)=>shade(k>.9?0xc99a45:o.tunic,p,.2).multiplyScalar(1-.18*Math.abs(Math.sin(Math.atan2(p.x,p.z)*7))*k),(p,k)=>hem(p,legW(p,k)),14);
     if(o.armor!=null)loft(matteB,waist,hipY-.16,4,seg,.036,.05,(p,k,a)=>{const strip=Math.floor(a/(Math.PI*2)*22)%2;return shade(k>.82?0xb9862f:strip?0x5a3418:0x3d2210,p,.2)},(p,k)=>hem(p,legW(p,k)),22);
     loft(matteB,waist+.045,waist-.035,2,seg,.042,.004,(p)=>shade(o.sash??0x6b4a1f,p,.2),()=>[[B.hips,B.spine,0,0],[150,105,0,0]],0);
   }
-  const skinG=geom(skinB),uv=skinG.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*3,uv.getY(i)*2.4);
-  return outfits[key]={skin:skinG,matte:geom(matteB),metal:metalB.idx.length?geom(metalB):null};
+  return outfits[key]={skin:skinG,skinName:v.skin,robe:robeG,matte:geom(matteB),metal:metalB.idx.length?geom(metalB):null};
+}
+const delta=({i,d})=>new Map(Array.from(i,(v,k)=>[v,[d[k*3],d[k*3+1],d[k*3+2]]]));
+const baked={};
+function sampled(name){
+  let t=baked[name];if(t)return t;
+  const img=IMG['skin_'+name],c=document.createElement('canvas'),S=256;c.width=c.height=S;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,S,S);
+  const px=x.getImageData(0,0,S,S).data,{s2m,uv}=DATA.tri,at=new Map(),col=new C();
+  s2m.forEach((m,i)=>{if(!at.has(m)){const k=(Math.min(S-1,uv[i*2+1]*S|0)*S+Math.min(S-1,uv[i*2]*S|0))*4;col.setRGB(px[k]/255,px[k+1]/255,px[k+2]/255,THREE.SRGBColorSpace);at.set(m,[col.r,col.g,col.b])}});
+  return baked[name]=m=>at.get(m);
 }
 
-/* ---------- hair and beard: tapered locks grown from head vertices ---------- */
-const locks={};
-function hairGeom(o){
-  const key=[o.variant,o.hair,o.beard,o.helmet!=null,o.lod,o.longHair].join();
-  if(locks[key])return locks[key];
-  seed=4242;
-  const {P,N,J,n}=variant(o.variant),si=arr(Uint8Array,DATA.si),head=DATA.bones.indexOf('head'),b=Build(),eye=J.eyeL,mouth=J.mouth,c=J.eyeL.clone().setX(0);c.y+=.025;c.z-=.085;
-  const lock=(p,dir,len,wid,col,grav)=>{const seg=o.lod?2:len>.08?9:4;let q=p.clone();const d=dir.clone().normalize(),base=b.p.length/3;
-    for(let s=0;s<=seg;s++){const k=s/seg,side=new V3().crossVectors(d,q.clone().sub(c)).normalize().multiplyScalar(wid*(1-k*.85));
-      const cc=new C(col).multiplyScalar(.8+k*.25+rnd()*.2);
-      addVert(b,q.clone().add(side).sub(J.head),cc);addVert(b,q.clone().sub(side).sub(J.head),cc);
-      d.y-=grav*4/seg;d.normalize();q.addScaledVector(d,len/seg);
-      const out=q.clone().sub(c),r=Math.hypot(out.x/.092,out.y/.118,out.z/.112);if(r<1.02)q.copy(c).addScaledVector(out,1.02/r);}
-    for(let s=0;s<seg;s++){const i=base+s*2;b.idx.push(i,i+2,i+1,i+1,i+2,i+3)}};
-  for(let i=0;i<n;i++){ if(si[i*4]!==head)continue;
-    const p=new V3().fromArray(P,i*3),nn=new V3().fromArray(N,i*3),ax=Math.abs(p.x);
-    const scalp=p.y>eye.y+.066+Math.max(0,p.z-eye.z+.02)*.2||(p.z<eye.z-.095&&p.y>eye.y-.03)||(ax>.062&&p.z<eye.z-.062&&p.y>eye.y+.012);
-    if(scalp&&nn.dot(p.clone().sub(c))>0&&rnd()<(o.lod?.45:1)){
-      const flow=new V3(p.x*3,-.45,-.9),d=flow.addScaledVector(nn,-flow.dot(nn)).normalize().addScaledVector(nn,.1);
-      const long=o.longHair&&p.z<eye.z-.05;const under=o.helmet!=null&&p.y>eye.y+.02;
-      if(!under)for(let c2=0;c2<(o.lod?1:7);c2++){const j=new V3(rnd()-.5,rnd()-.5,rnd()-.5);lock(p.clone().addScaledVector(j,.013).addScaledVector(nn,.002+rnd()*.003),d.clone().addScaledVector(j,.16),long?.13+rnd()*.09:.028+rnd()*.022,o.lod?.011:.0021,o.hair??0x1c100a,long?.34:.12)}}
-    if(o.beard!=null){const lip=Math.hypot(p.x/.031,(p.y-mouth.y)/.013);
-      if(p.y<mouth.y+.004&&p.y>mouth.y-.085&&p.z>eye.z-.07&&lip>1.15&&nn.dot(p.clone().sub(c))>0&&rnd()<(o.lod?.4:.9)){
-        const low=smooth((mouth.y-p.y)/.04);
-        for(let c3=0;c3<(o.lod?1:3);c3++){const j=c3?new V3(rnd()-.5,rnd()-.5,rnd()-.5):new V3();
-          lock(p.clone().addScaledVector(j,.008),nn.clone().multiplyScalar(.5).add(new V3(0,-1,.1)).addScaledVector(j,.35),.01+low*(o.longBeard?.09:.03)*(.6+rnd()*.6),o.lod?.009:.0026,o.beard,.25)}}}
-  }
-  return locks[key]=b.idx.length?geom(b):null;
+/* ---------- eyes, brows, lashes, hair and robes fitted to each build ---------- */
+const partCache={};
+function partData(part,variantName){
+  const key=part+variantName;if(partCache[key])return partCache[key];
+  const d=DATA.parts[part],f=d.fit[variantName];
+  return partCache[key]={P:num(f.P),uv:arr(Float32Array,d.uv),i:arr(Uint16Array,d.i),si:arr(Uint8Array,d.si),sw:arr(Uint8Array,d.sw),blink:f.blink?sparse(f.blink):null};
+}
+function partGeo(part,variantName){
+  const key=part+variantName;if(partGeo[key])return partGeo[key];
+  const d=partData(part,variantName),g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(d.P,3));g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));
+  g.setAttribute('skinIndex',new THREE.BufferAttribute(d.si,4));g.setAttribute('skinWeight',new THREE.BufferAttribute(d.sw,4,true));
+  g.setIndex(new THREE.BufferAttribute(d.i,1));g.computeVertexNormals();
+  if(d.blink){const a=new Float32Array(d.P.length),{i,d:dd}=d.blink;for(let k=0;k<i.length;k++)a.set(dd.subarray(k*3,k*3+3),i[k]*3);
+    g.morphAttributes.position=[new THREE.BufferAttribute(a,3),new THREE.BufferAttribute(new Float32Array(d.P.length),3)];g.morphTargetsRelative=true}
+  return partGeo[key]=g;
+}
+
+/* ---------- beard: hair grown in layers from the jaw, and hanging strands for the long ones ---------- */
+let strandTex;
+function strands(){
+  if(strandTex)return strandTex;
+  const n=256,d=new Uint8Array(n*n*4);let r=91;const R=()=>(r=(r*16807)%2147483647)/2147483647;
+  const a=new Float32Array(n*n);for(let i=0;i<a.length;i++)a[i]=R()*.5;
+  for(let k=0;k<2600;k++){let x=R()*n,y=R()*n;const len=14+R()*46,bend=(R()-.5)*.35,v=.42+R()*.58;
+    for(let s=0;s<len;s++){const i=(((y+s)|0)%n)*n+(((x+Math.sin(s*.12+k)*1.6+s*bend)|0)%n+n)%n;a[i]=Math.max(a[i],v*(1-s/len*.35))}}
+  for(let i=0;i<n*n;i++){const v=170+a[i]*85;d[i*4]=d[i*4+1]=d[i*4+2]=v;d[i*4+3]=a[i]*255}
+  strandTex=new THREE.DataTexture(d,n,n);strandTex.wrapS=strandTex.wrapT=THREE.RepeatWrapping;strandTex.magFilter=THREE.LinearFilter;
+  strandTex.minFilter=THREE.LinearMipmapLinearFilter;strandTex.generateMipmaps=true;strandTex.colorSpace=THREE.SRGBColorSpace;strandTex.anisotropy=4;strandTex.needsUpdate=true;return strandTex;
+}
+const beardMat=()=>once('beard',()=>new THREE.MeshStandardMaterial({map:strands(),vertexColors:true,roughness:.7,alphaTest:.5,side:THREE.DoubleSide,alphaToCoverage:true}));
+const beards={};
+function beardGeo(o){
+  const key=[o.variant,o.beard,!!o.longBeard].join();if(beards[key])return beards[key];
+  const v=variant(o.variant),{P,N,J}=v,F=DATA.tri.F,si=arr(Uint8Array,DATA.si),sw=arr(Uint8Array,DATA.sw),head=DATA.bones.indexOf('head'),m=J.mouth,eye=J.eyeL;
+  /* how thickly hair grows at a point on the face, 0 to 1 */
+  const grows=i=>{const x=P[i*3],y=P[i*3+1],z=P[i*3+2],ax=Math.abs(x);
+    if(z<eye.z-.092||y<m.y-.088)return 0;
+    const lips=Math.hypot(x/.029,(y-m.y+.002)/.0125);
+    const tache=smooth(1-Math.abs(y-m.y-.0135)/.0085)*smooth((.038-ax)/.012)*smooth((z-m.z+.032)/.014);
+    const line=m.y-.006+Math.max(0,ax-.03)*1.55;
+    const jaw=smooth((line-y)/.009)*smooth((lips-.9)/.45)*smooth((z-eye.z+.092)/.022)*smooth((y-m.y+.088)/.016);
+    return Math.min(1,Math.max(tache*(lips>.85?1:0),jaw))};
+  const V=[],map=new Map(),jaw=delta(v.jaw);let tris=[];
+  const vert=i=>{let n=map.get(i);if(n===undefined){n=V.push({p:new V3().fromArray(P,i*3),n:new V3().fromArray(N,i*3),si:[...si.subarray(i*4,i*4+4)],sw:[...sw.subarray(i*4,i*4+4)],head:true,blink:[grows(i),0,0],jaw:jaw.get(i)||[0,0,0]})-1;map.set(i,n)}return n};
+  for(let f=0;f<F.length;f+=3){const t=[F[f],F[f+1],F[f+2]];if(!t.some(i=>(si[i*4]===head||P[i*3+1]>m.y-.09)&&grows(i)>0))continue;tris.push(t.map(vert))}
+  tris=subdivide(V,tris);  /* the density travels through subdivision in the spare "blink" slot */
+  const pos=[],col=[],uv=[],ids=[],wts=[],mv=[],idx=[],base=new C(o.beard);
+  const push=(p,c,a,u,w2,id,wt,j)=>{pos.push(p.x,p.y,p.z);col.push(c.r,c.g,c.b,a);uv.push(u,w2);ids.push(...id);wts.push(...wt);mv.push(...j);return pos.length/3-1};
+  const L=o.longBeard?11:8,len=o.longBeard?.022:.0105;
+  for(let l=0;l<L;l++){const k=(l+1)/L,c=base.clone().multiplyScalar(.62+k*.62),start=pos.length/3;
+    for(const x of V){const d=x.blink[0],p=x.p.clone().addScaledVector(x.n,.0008+len*k*d);p.y-=len*.9*k*k*d;
+      push(p,c.clone().multiplyScalar(.78+.46*((Math.sin(x.p.x*9137+x.p.y*5821+l*3)*43758.5)%1+1)%1),d*(1.75-1.05*k),Math.atan2(x.p.x,x.p.z-eye.z+.09)*3.4,p.y*30+x.p.z*9,x.si,x.sw,x.jaw)}
+    for(const t of tris)idx.push(start+t[0],start+t[1],start+t[2])}
+  if(o.longBeard){
+    const chin=m.y-.028,front=m.z-.014,cz=eye.z-.082,cols=20,rows=10,one=[head,0,0,0],full=[255,0,0,0];
+    for(let layer=0;layer<3;layer++){const start=pos.length/3;
+      for(let r=0;r<=rows;r++){const k=r/rows;
+        for(let i=0;i<=cols;i++){const a=(i/cols*2-1)*1.35,side=Math.abs(Math.sin(a)),long=(.155-layer*.024)*(1-.45*side*side)*(1+(Math.sin(i*2.7+layer*4)*.13+Math.sin(i*5.3+layer)*.09)*k);
+          const rx=.062-layer*.006,p=new V3(Math.sin(a)*rx*(1+.12*Math.sin(k*3)-.28*k*k),chin+side*side*.043-long*k+.012,cz+Math.cos(a)*(front-cz-layer*.012)*(1-.1*k)+Math.sin(k*2.6)*.016);
+          push(p,base.clone().multiplyScalar(.75+k*.35+layer*.02),(1.65-k*1.12)*smooth((1.06-side)/.2),i/cols*3.1+layer*.37,k*.55+layer*.21,one,full,[0,-.004*(1-k),0])}}
+      for(let r=0;r<rows;r++)for(let i=0;i<cols;i++){const a=start+r*(cols+1)+i,b=a+cols+1;idx.push(a,b,a+1,a+1,b,b+1)}}}
+  const g=new THREE.BufferGeometry(),set=(n,a,s,T=Float32Array)=>g.setAttribute(n,new THREE.BufferAttribute(T.from(a),s));
+  set('position',pos,3);set('color',col,4);set('uv',uv,2);set('skinIndex',ids,4,Uint8Array);set('skinWeight',wts,4,Uint8Array);g.attributes.skinWeight.normalized=true;
+  g.setIndex(idx);g.computeVertexNormals();
+  g.morphAttributes.position=[new THREE.BufferAttribute(new Float32Array(pos.length),3),new THREE.BufferAttribute(Float32Array.from(mv),3)];g.morphTargetsRelative=true;
+  return beards[key]=g;
+}
+function hairStyle(o){
+  if(o.helmet!=null)return null;
+  if(o.lod)return 'hair_short04';
+  if(o.hairStyle)return o.hairStyle;
+  if(o.variant==='woman')return o.longHair?'hair_long01':'hair_braid01';
+  if(o.variant==='hero')return 'hair_short02';
+  if(o.longBeard&&o.variant==='elder')return 'hair_long01';
+  if(o.longHair||o.longBeard)return 'hair_sonntag78';
+  if(o.variant==='brute')return 'hair_short02';
+  if(o.variant==='soldier')return 'hair_short04';
+  return ['hair_short01','hair_short02','hair_short04'][((o.hair??0)+(o.tunic??0))%3];
 }
 
 /* ---------- gear ---------- */
 const metals={},metalFor=c=>metals[c]||(metals[c]=std(c));
 const std=(color,metalness=.85,roughness=.32,extra={})=>surface(new THREE.MeshStandardMaterial({color,metalness,roughness,...extra}),metalness>.5?'armor':'leather');
-const gear={gold:std(0xd9a94a),iron:std(0x9aa0aa,.9,.3),leather:std(0x3d2413,0,.8),wood:std(0x6b4a2a,0,.7),ivory:std(0xd9c8a0,0,.45),dark:std(0x4a4d55,.85,.4)};
+const gear={gold:std(0xb8934e,.85,.46),iron:std(0x9aa0aa,.9,.3),leather:std(0x3d2413,0,.8),wood:std(0x6b4a2a,0,.7),ivory:std(0xd9c8a0,0,.45),dark:std(0x4a4d55,.85,.4)};
 function M(geo,mat,parent,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m}
 function sword(color,len=.86,w=.036,glow=false){
   const g=new THREE.Group(),s=new THREE.Shape();
@@ -278,6 +366,13 @@ function sword(color,len=.86,w=.036,glow=false){
 function spear(){const g=new THREE.Group();M(new THREE.CylinderGeometry(.018,.018,2,8),gear.wood,g,0,0,.3).rotation.x=Math.PI/2;
   M(new THREE.ConeGeometry(.045,.28,4),gear.iron,g,0,0,1.44).rotation.x=Math.PI/2;M(new THREE.CylinderGeometry(.028,.028,.08,8),gear.gold,g,0,0,1.27).rotation.x=Math.PI/2;
   return {g,base:new V3(0,0,.9),tip:new V3(0,0,1.58)}}
+/* a shepherd's staff, held about two thirds of the way up */
+function staff(){const g=new THREE.Group();
+  const curve=new THREE.CatmullRomCurve3([[0,0,-1.02],[.006,0,-.55],[-.005,0,0],[.004,0,.46],[0,0,.68],[0,.045,.79],[0,.11,.76],[0,.12,.69]].map(p=>new V3(...p)));
+  M(new THREE.TubeGeometry(curve,64,.019,9,false),gear.wood,g);
+  M(new THREE.SphereGeometry(.019,9,6),gear.wood,g,0,.12,.69);M(new THREE.SphereGeometry(.02,9,6),gear.wood,g,0,0,-1.02);
+  M(new THREE.CylinderGeometry(.023,.023,.17,10),gear.leather,g,0,0,0).rotation.x=Math.PI/2;
+  return {g,base:new V3(0,0,.2),tip:new V3(0,0,.76)}}
 const faces={};
 function shield(color){const g=new THREE.Group(),face=faces[color]||(faces[color]=std(color,.35,.55));
   const dome=M(new THREE.SphereGeometry(.55,24,8,0,Math.PI*2,0,.62),face,g,0,0,-.45);dome.rotation.x=Math.PI/2;
@@ -318,7 +413,7 @@ function fittings(o,J,B){
   const belt=M(new THREE.CylinderGeometry(1,1,1,24,1,true),gear.gold,B.hips,0,y+.012,.004);belt.scale.set(.175,.05,.134);
   for(const side of['L','R']){const d=J['farm'+side].clone().sub(J['uarm'+side]).normalize(),g=new THREE.Group();B['uarm'+side].add(g);
     g.quaternion.setFromUnitVectors(new V3(0,-1,0),d);
-    for(let k=0;k<3;k++){const p=M(new THREE.SphereGeometry(.088-k*.006,16,8,0,Math.PI*2,0,Math.PI*.42),gear.gold,g,0,-.015-k*.042,0);p.scale.set(1,.85,1)}}
+    for(let k=0;k<3;k++){const p=M(new THREE.SphereGeometry(.074-k*.005,16,8,0,Math.PI*2,0,Math.PI*.4),k?gear.leather:gear.gold,g,0,-.008-k*.036,0);p.scale.set(1,.6,1.05)}}
 }
 function headband(o,J,B,material){
   const {P,n}=variant(o.variant),si=arr(Uint8Array,DATA.si),head=DATA.bones.indexOf('head'),y=J.eyeL.y+.064,z=J.eyeL.z-.082,seg=48,rad=new Array(seg).fill(0);
@@ -339,56 +434,41 @@ const PARENT={spine:'hips',chest:'spine',neck:'chest',head:'neck',clavL:'chest',
   clavR:'chest',uarmR:'clavR',farmR:'uarmR',handR:'farmR',thighR:'hips',shinR:'thighR',footR:'shinR'};
 export function human(o){
   o={variant:'hero',...o,plain:true};
+  if(o.who==='Moses'){o.staff=true;o.longBeard=true}
+  /* named people are always built in full; only the anonymous crowd is simplified */
+  if(o.who)o.lod=false;
   const {J}=variant(o.variant),geo=outfit(o);
   const g=new THREE.Group(),body=new THREE.Group();g.add(body);
   const bones=DATA.bones.map(name=>{const b=new THREE.Bone();b.name=name;return b}),B=Object.fromEntries(bones.map(b=>[b.name,b]));
   for(const b of bones){const p=PARENT[b.name];if(p){B[p].add(b);b.position.copy(J[b.name]).sub(J[p])}else b.position.copy(J[b.name])}
   body.add(B.hips);
-  /* ten points round the hem, then the jaw */
+  /* ten points round the hem */
   const lowY=o.long?.14:J.shinL.y+.1,hemRest=[],hemBones=[];
   for(let i=0;i<HEMS;i++){const a=i/HEMS*Math.PI*2,r=(J.uarmL.x*.9)*(o.long?1.25:1.1),bone=new THREE.Bone();
     const rest=new V3(Math.sin(a)*r,lowY-J.hips.y,Math.cos(a)*r*.85);bone.name='hem'+i;bone.position.copy(rest);B.hips.add(bone);bones.push(bone);hemBones.push(bone);hemRest.push(rest)}
-  const jaw=new THREE.Bone();jaw.name='jaw';jaw.position.set(0,J.mouth.y+.035-J.head.y,J.mouth.z-.09-J.head.z);B.head.add(jaw);bones.push(jaw);B.jaw=jaw;
   B.hips.updateMatrixWorld(true);
   const skel=new THREE.Skeleton(bones);
   const skinned=(geometry,mat)=>{const m=new THREE.SkinnedMesh(geometry,mat);body.add(m);m.bind(skel,new THREE.Matrix4());m.castShadow=true;m.receiveShadow=!o.lod;if(o.lod)m.castShadow=false;
     m.boundingSphere=new THREE.Sphere(new V3(0,1,0),2.2);return m};
-  skinned(geo.skin,skinMat);skinned(geo.matte,matte);if(geo.metal)skinned(geo.metal,metal);
-  let face=null;
-  if(!o.plain){const female=o.variant==='woman',r=female?.04:o.variant==='brute'?.064:.053,y0=J.neck.y-.11,y1=J.head.y+.04,len=y1-y0,fz=(J.head.z-J.neck.z);
-    /* one smooth surface from inside the collar up into the jaw, flaring into the shoulders */
-    const rings=[[0,2.2],[.2,2.05],[.36,1.62],[.5,1.2],[.66,1],[.84,.96],[1,.92]].map(([v,k])=>new THREE.Vector2(r*k,v*len));
-    const g=new THREE.LatheGeometry(rings,o.lod?10:28),p=g.attributes.position;
-    for(let i=0;i<p.count;i++){const v=p.getY(i)/len;p.setZ(i,p.getZ(i)*(v<.5?.62+v*.6:.92)+fz*Math.max(0,v-.25))}
-    g.computeVertexNormals();
-    M(g,skinTone(o.skin??0xa06c4a),B.neck,0,y0-J.neck.y,.004);
-    if(o.tunic!=null&&o.armor==null&&!o.lod){
-      const pts=[];for(let i=0;i<24;i++){const a=i/24*Math.PI*2,c=Math.cos(a);pts.push(new V3(Math.sin(a)*(female?.085:.108),-.052-Math.max(0,c)*.034,c*(female?.062:.074)+.012))}
-      M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),48,.011,6,true),cloth(new C(o.sash??o.tunic).multiplyScalar(o.sash!=null?1:.7).getHex()),B.neck,0,0,0)}
-    if(o.hood){const R=new C(o.hood).getHex(),K=skull(o.variant,J),rad=K.width*.66,cy=K.eyeY+.022;
-      const top=M(new THREE.SphereGeometry(rad,24,14,0,Math.PI*2,0,Math.PI*.44),cloth(R),B.head,0,cy,.004);top.scale.set(1,1.12,1.16);top.rotation.x=-.06;
-      const drape=M(new THREE.CylinderGeometry(rad*.99,rad*1.55,.26,24,3,true,Math.PI*.38,Math.PI*1.24),cloth(R),B.head,0,cy-.115,0);drape.scale.z=1.14;
-      const band=M(new THREE.TorusGeometry(rad*.985,.008,6,32),cloth(0x6a2a1a),B.head,0,cy+rad*.25,.004);band.rotation.x=Math.PI/2-.06;band.scale.set(1,1.16,1)}
-  }
-  {const hg=hairGeom(o);if(hg)M(hg,hairMat,B.head)}
+  const morphs=[],moving=m=>{if(m.geometry.morphAttributes.position)morphs.push(m);return m};
+  const skinHex=o.skin??0xa06c4a;
+  moving(skinned(geo.skin,o.lod?once('skinlod|'+geo.skinName+'|'+skinHex,()=>{const m=real('flesh',{vertexColors:true,roughness:.6});m.color.copy(tintFor(skinHex,geo.skinName));return m}):skinFor(geo.skinName,skinHex)));
+  skinned(geo.matte,matte);if(geo.metal)skinned(geo.metal,metal);
+  if(geo.robe)skinned(geo.robe,robeMat(o.tunic));
+  const hairHex=o.hair??0x1c100a,style=hairStyle(o);
+  if(style)skinned(partGeo(style,o.variant),hairFor(style,hairHex)).castShadow=!o.lod;
+  if(!o.lod){
+    for(const [part,mat] of[['eyes',eyeMat()],['brow',browFor(new C(hairHex).multiplyScalar(.9).getHex())],['lash',lashMat()]])moving(skinned(partGeo(part,o.variant),mat)).castShadow=false;
+    if(o.beard!=null){const b=moving(skinned(beardGeo(o),beardMat()));b.castShadow=false}
+  }else if(o.beard!=null)skinned(beardGeo({...o,longBeard:false}),beardMat()).castShadow=false;
   const near=!o.lod;
   if(o.lod){const s=new THREE.Mesh(blobGeo,blobMat);s.rotation.x=-Math.PI/2;s.position.y=.035;g.add(s)}
-  const lids=[];
-  if(!o.lod||o.who)for(const s of['L','R']){const r=J['eyer'+s].x;const [ballGeo,lidGeo]=eyeGeo[r]||(eyeGeo[r]=[new THREE.SphereGeometry(r*.9,20,14),new THREE.SphereGeometry(r*.99,16,8,0,Math.PI*2,0,Math.PI*.5)]);const e=M(ballGeo,eyes(),B.head);e.position.copy(J['eye'+s]).sub(J.head);e.position.z-=.0012;e.castShadow=false;
-    const lid=M(lidGeo,skinTone(new C(o.skin??0xa06c4a).multiplyScalar(.86).getHex()),B.head);lid.position.copy(e.position);lid.castShadow=false;lid.rotation.x=-.78;lids.push(lid)}
   if(o.armor!=null){const t=M(new THREE.TorusGeometry(.078,.012,8,28),gear.gold,B.chest,0,J.neck.y-J.chest.y-.035,J.neck.z-J.chest.z+.008);t.rotation.x=Math.PI/2+.22;t.scale.set(1,1.05,1);t.castShadow=false}
   // Layered costume fittings, attached to the animated skeleton.
   if(near&&o.armor!=null&&!o.long)fittings(o,J,B);
   if(near){
     const trim=gear.gold, leather=gear.leather;
     const ring=(parent,r,t,x,y,z,material)=>{const m=M(new THREE.TorusGeometry(r,t,6,20),material,parent,x,y,z);m.rotation.x=Math.PI/2;m.castShadow=false;return m};
-    if(o.armor!=null){
-      const y=J.neck.y-J.chest.y-.09;
-      for(const side of [-1,1]){
-        const plate=M(new THREE.SphereGeometry(1,12,8),gear.gold,B.chest,side*.105,y,.105);plate.scale.set(.034,.045,.013);
-        const inset=M(new THREE.SphereGeometry(1,10,7),gear.dark,B.chest,side*.105,y,.117);inset.scale.set(.019,.027,.007);
-      }
-    }
     for(const side of ['L','R']){
       const a=J.handR;const f=B['farm'+side],len=J['hand'+side].distanceTo(J['farm'+side]);
       // Narrow embossed bands follow the forearm axis.
@@ -401,12 +481,13 @@ export function human(o){
   if(o.glowEyes!=null){const gm=new THREE.MeshBasicMaterial({color:new C(o.glowEyes).multiplyScalar(5)});
     for(const s of['L','R']){const e=M(new THREE.SphereGeometry(.0058,8,6),gm,B.head);e.position.copy(J['eye'+s]).sub(J.head);e.position.z+=.0125;e.castShadow=false}}
   if(o.helmet!=null)B.head.add(fuse(helmet(metalFor(o.helmet),o.crest,J),near));
-  const h={g,body,B,J,o,face,cur:{},walk:rnd()*6,d0:{},lids,v:0,jawOpen:0,phase:Math.random()*40,blinkIn:1+Math.random()*4,blinkT:0,sway:[0,0,0,0]};
+  const h={g,body,B,J,o,cur:{},walk:rnd()*6,d0:{},morphs,v:0,jawOpen:0,phase:Math.random()*40,blinkIn:1+Math.random()*4,blinkT:0,sway:[0,0,0,0]};
   const dir=(a,b)=>J[b].clone().sub(J[a]).normalize();
   for(const s of['L','R'])Object.assign(h.d0,{['a'+s]:dir('uarm'+s,'farm'+s),['f'+s]:dir('farm'+s,'hand'+s),['l'+s]:dir('thigh'+s,'shin'+s),['s'+s]:dir('shin'+s,'foot'+s)});
   const grip=s=>J['grip'+s].clone().sub(J['hand'+s]);
-  if(o.sword!=null){const w=sword(o.sword,o.swordLen,o.swordW,o.glow);fuse(w.g,near);w.g.position.copy(grip('R'));B.handR.add(w.g);h.weapon=w}
-  if(o.spear){const w=spear();fuse(w.g,near);w.g.position.copy(grip('R'));B.handR.add(w.g);h.weapon=w}
+  if(o.staff){const w=staff();fuse(w.g,near);w.g.position.copy(grip('R'));B.handR.add(w.g);h.weapon=w}
+  else if(o.sword!=null){const w=sword(o.sword,o.swordLen,o.swordW,o.glow);fuse(w.g,near);w.g.position.copy(grip('R'));B.handR.add(w.g);h.weapon=w}
+  if(o.spear&&!o.staff){const w=spear();fuse(w.g,near);w.g.position.copy(grip('R'));B.handR.add(w.g);h.weapon=w}
   if(o.shield!=null){h.shield=fuse(shield(o.shield),near);h.shield.position.set(.1,-.12,.03);h.shield.rotation.y=Math.PI/2;B.farmL.add(h.shield)}
   if(o.horn){h.horn=horn();h.horn.position.copy(J.mouth).sub(J.head);h.horn.position.z+=.02;h.horn.visible=false;B.head.add(h.horn)}
   if(o.cape!=null){const top=J.neck.y-.06,len=top-.24,cw=o.capeW||1;
@@ -468,6 +549,9 @@ const HOLD={
  guard:P({hp:[.16,.12,-.2,0],hd:[0,.15],aR:[-.45,-.55,.7],fR:[.45,.35,.82],w:[.75,.66,0],aL:[.4,-.45,.8],fL:[-.6,.25,.75],...WIDE},STANCE),
  carry:P({aR:[-.45,.15,.85],fR:[.05,1,.1],aL:[.45,.15,.85],fL:[-.05,1,.1]}),
  blow:P({hd:[-.3,0],aR:[-.6,-.45,.65],fR:[.6,.55,.55],aL:[.6,-.45,.65],fL:[-.6,.55,.55],w:[-.1,-1,.1]}),
+ /* Moses at the rock: both hands carry the staff back over the shoulder, then bring it down on the stone */
+ rockUp:P({hp:[.02,-.05,0,0],ch:[-.16,0],hd:[-.08,0],aR:[-.3,.55,.35],fR:[.05,.9,-.25],w:[0,.86,-.5],aL:[.35,.3,.75],fL:[-.5,.55,.55],...WIDE}),
+ rockHit:P({hp:[.14,.16,0,0],ch:[.18,0],hd:[.1,0],aR:[-.24,-.5,.85],fR:[.02,-.2,1],w:[0,-.14,1],aL:[.26,-.55,.8],fL:[-.35,-.15,.9],...WIDE}),
  raise:P({hp:[0,-.06,0,0],ch:[-.2,0],hd:[-.3,0],aR:[-.3,.9,.3],fR:[-.1,1,.1],w:[0,1,.15],aL:[.75,-.55,.35],fL:[.5,.3,.8],...WIDE}),
  hurt:P({hp:[.1,-.3,.15,0],ch:[-.25,.2],hd:[-.35,0],aR:[-.85,-.4,-.3],fR:[-.7,0,.3],aL:[.85,-.4,-.3],fL:[.7,0,.3],lR:[-.2,-.95,-.35],sR:[-.1,-1,-.2],lL:[.18,-1,.3],sL:[.08,-1,-.3]},STANCE),
  air:P({hp:[0,.05,0,0],aR:[-.8,-.35,-.2],fR:[-.6,-.3,.7],w:[-.3,.2,.9],aL:[.8,-.35,.1],fL:[.5,.2,.8],...TUCK}),
@@ -484,11 +568,13 @@ function restPose(h,t,ready){
   if(ready)return P({hp:[.07+br*.004,.07,-.22,0],sp:[.04,0],ch:[br*.018,.12],hd:[0,.1],
     aR:[-x-.08,-1,.22],fR:[-.16,-.5,.85],w:[.1,.2,.97],aL:[x+.08,-1,.26],fL:[.02,-.45,.9],
     lR:[-.14,-1,-.16],sR:[-.07,-1,-.24],lL:[.13,-1,.26],sL:[.06,-1,-.06]});
-  return P({hp:[.008+br*.002,.015,shift*.025,shift*.028],sp:[.025,0],ch:[br*.022-.01,-shift*.035],hd:[.03+osc(t,.41,p)*.04,look],
+  const rest=P({hp:[.008+br*.002,.015,shift*.025,shift*.028],sp:[.025,0],ch:[br*.022-.01,-shift*.035],hd:[.03+osc(t,.41,p)*.04,look],
     aR:[-x-br*.008,-1,.035+osc(t,.47,p)*.025],fR:[-x*.45,-1,.19+br*.015],w:[-.1,-.72,.68],
     aL:[x+br*.008,-1,.03+osc(t,.39,p+2)*.025],fL:[x*.45,-1,.17+br*.015],
     lR:[-.055-shift*.02,-1,.02+relaxR*.1],sR:[-.02,-1,-.03-relaxR*.17],lL:[.055-shift*.02,-1,.02+relaxL*.1],sL:[.02,-1,-.03-relaxL*.17]});
+  return h.o.staff||h.o.spear?{...rest,...upright(x)}:rest;
 }
+const upright=x=>({aR:[-x-.05,-1,.1],fR:[-.1,-.22,1],w:[0,1,.07]});
 const SIT={lR:[-.16,-.06,1],sR:[-.08,-1,.05],lL:[.16,-.06,1],sL:[.08,-1,.05]};
 const LIFE={
  sit:t=>P({hp:[0,-.04,0,0],ch:[.04+osc(t,1.3)*.02,osc(t,.37)*.2],hd:[.05+osc(t,.8)*.08,osc(t,.51)*.55],aR:[-.22,-.85,.42],fR:[-.05,-.35,.95],aL:[.22,-.85,.42],fL:[.05,-.35,.95],...SIT}),
@@ -533,8 +619,10 @@ function gaitPose(h,run,fight){
   /* each arm goes with the opposite leg, the elbow folding as it comes forward */
   const arm=(f,side)=>[[side*(x+run*.04),-1,f*swing],[side*(x*.4),-1+run*.72,f*swing*.8+bend+Math.max(0,f)*.3]];
   const [aL,fL]=arm(-s,1),[aR,fR]=arm(s,-1);
-  return P({hp:[.012+run*.05,.045+run*.2,-s*.085,c*.03],sp:[.02+run*.06,0],ch:[run*.07,s*(.14+run*.06)],hd:[-run*.14+Math.cos(h.walk*2)*.028,-s*.06],
+  const step=P({hp:[.012+run*.05,.045+run*.2,-s*.085,c*.03],sp:[.02+run*.06,0],ch:[run*.07,s*(.14+run*.06)],hd:[-run*.14+Math.cos(h.walk*2)*.028,-s*.06],
     aL,fL,aR,fR,w:run>.5?[-.25,-.55,-.8]:[-.14,-.6,.79],lL,sL,lR,sR},fight?STANCE:IDLE);
+  if(!fight&&(h.o.staff||h.o.spear&&run<.5)){const u=upright(x);u.aR=[u.aR[0],-1,.12+s*.16];return {...step,...u}}
+  return step;
 }
 /* acts that leave the legs free to walk */
 const UPPER={talk:1,carry:1,blow:1,raise:1,point:1,wave:1,look:1,argue:1,cheer:1,guard:1};
@@ -552,15 +640,15 @@ function travel(h,dt){
   if(jumped||h.v<.06)h.v=0;
   if(d>1e-4&&!jumped){const ry=h.g.rotation.y;h.dir=dx*Math.sin(ry)+dz*Math.cos(ry)<-.45*d?-1:1}
   return h.v}
-const wp=new V3(),q1=new Q(),q2=new Q(),qa=new Q(),qc=new Q(),e=new THREE.Euler(),d=new V3(),d2=new V3(),Z=new V3(0,0,1),Y=new V3(0,1,0),mtx=new THREE.Matrix4(),xa=new V3(),ya=new V3();
+const qw=new Q(),wp=new V3(),q1=new Q(),q2=new Q(),qa=new Q(),qc=new Q(),e=new THREE.Euler(),d=new V3(),d2=new V3(),Z=new V3(0,0,1),Y=new V3(0,1,0),mtx=new THREE.Matrix4(),xa=new V3(),ya=new V3();
 function target(h,p,key,bone,rate){
   const q=h.cur[key]||(h.cur[key]=bone.quaternion);q.slerp(p,rate);
 }
 export function animate(h,dt,speed,act,air,time){
-  const {B,J,d0}=h;h.ticks=(h.ticks||0)+1;expression(h,dt,time);
+  const {B,J,d0}=h;h.ticks=(h.ticks||0)+1;
   const v=travel(h,dt),scale=h.g.scale.y||1,run=smooth((v/scale-2.6)/2.4),move=smooth((v/scale-.1)/.55);
   if(move>0){const stride=(3.3*Math.sin(.42+run*.38))*(1+run*.3)*scale;h.walk+=(h.dir||1)*v*dt/stride*Math.PI*2}
-  if(h.speaking>0){h.speaking-=h.face?.length?0:dt}
+  if(h.speaking>0){h.speaking-=dt}
   let pose,rate=14,spin=0,roll=0,lift=0;
   const fight=!!(act&&act.ready)||h.fight;
   pose=restPose(h,time,fight);
@@ -586,6 +674,8 @@ export function animate(h,dt,speed,act,air,time){
     else if(HOLD[n]){pose=HOLD[n];rate=16;if(n==='juggle'){roll=0;rate=20}}
     if(move>0&&UPPER[n]&&!air){const m=mix(pose,base,move);for(const key of LEGS)pose={...pose,[key]:m[key]};pose={...pose,hp:m.hp}}
   }else if(fight&&move<.1&&!air)rate=12;
+  /* a man with a staff keeps it planted while he talks and points with his free hand */
+  if(h.o.staff&&act&&/^(talk|argue|look|point|wave|carry|guard|cheer)$/.test(act.name))pose={...pose,...upright(SPREAD[h.o.variant]??.18)};
   const k=1-Math.exp(-dt*rate);
   const hp=pose.hp;h.spin=hp[2];
   e.set(hp[1],hp[2],hp[3],'YXZ');q1.setFromEuler(e);
@@ -597,10 +687,17 @@ export function animate(h,dt,speed,act,air,time){
     d.fromArray(pose['a'+s]).normalize();qa.setFromUnitVectors(d0['a'+s],d);B['uarm'+s].quaternion.slerp(qa,k);
     d.fromArray(pose['f'+s]).normalize();d2.copy(d0['f'+s]).applyQuaternion(qa);q2.setFromUnitVectors(d2,d).multiply(qa);
     B['farm'+s].quaternion.slerp(q1.copy(qa).invert().multiply(q2),k);
-    if(s==='R'&&h.weapon){ /* blade points along w, edge leading */
-      d.fromArray(pose.w).normalize();xa.crossVectors(Y,d);if(xa.lengthSq()<1e-3)xa.set(1,0,0);xa.normalize();ya.crossVectors(d,xa);
-      mtx.makeBasis(xa,ya,d);qc.setFromRotationMatrix(mtx);
-      h.weapon.g.quaternion.slerp(q1.copy(q2).invert().multiply(qc),k)}
+    if(s==='R'&&h.weapon){ /* the wrist turns so the closed fist runs along the shaft; the blade points along w */
+      d.fromArray(pose.w).normalize();xa.copy(J.axisR).applyQuaternion(q2);qc.setFromUnitVectors(xa,d);
+      const turn=2*Math.acos(Math.min(1,Math.abs(qc.w)));if(turn>2.1)qc.slerp(qw.identity(),1-2.1/turn);
+      qw.copy(q2).invert().multiply(qc).multiply(q2);
+      B.handR.quaternion.slerp(qw,k);
+      /* then lay the shaft exactly along the wanted line, whatever the arm and back are doing */
+      h.wdir=(h.wdir||d.clone()).lerp(d,k).normalize();
+      qw.identity();for(let b=B.handR;b&&b!==h.g;b=b.parent)qw.premultiply(b.quaternion);
+      xa.crossVectors(Y,h.wdir);if(xa.lengthSq()<1e-3)xa.set(1,0,0);xa.normalize();ya.crossVectors(h.wdir,xa);
+      mtx.makeBasis(xa,ya,h.wdir);qc.setFromRotationMatrix(mtx);
+      h.weapon.g.quaternion.copy(qw.invert().multiply(qc))}
     d.fromArray(pose['l'+s]).normalize();qa.setFromUnitVectors(d0['l'+s],d);B['thigh'+s].quaternion.slerp(qa,k);
     d.fromArray(pose['s'+s]).normalize();d2.copy(d0['s'+s]).applyQuaternion(qa);q2.setFromUnitVectors(d2,d).multiply(qa);
     B['shin'+s].quaternion.slerp(q1.copy(qa).invert().multiply(q2),k);
@@ -619,10 +716,10 @@ export function animate(h,dt,speed,act,air,time){
   /* the mouth works while a figure is speaking */
   {const talking=h.speaking>0||act&&(act.name==='talk'||act.name==='argue'||act.name==='cheer');
     const want=talking?Math.max(0,Math.sin(time*13.7+h.phase)*.55+Math.sin(time*8.3+h.phase*2)*.45+.2):0;
-    h.jawOpen+=(want-h.jawOpen)*Math.min(1,dt*18);B.jaw.rotation.x=Math.min(1,h.jawOpen)*.075}
+    h.jawOpen+=(want-h.jawOpen)*Math.min(1,dt*18)}
   /* eyes close for a moment every few seconds, and stay shut when a figure has fallen */
-  if(h.lids.length){h.blinkIn-=dt;if(h.blinkIn<0){h.blinkIn=1.8+Math.random()*4;h.blinkT=.17}
+  if(h.morphs.length){h.blinkIn-=dt;if(h.blinkIn<0){h.blinkIn=1.8+Math.random()*4;h.blinkT=.17}
     h.blinkT=Math.max(0,h.blinkT-dt);const shut=act&&act.name==='down'?1:h.blinkT>0?1-Math.abs(h.blinkT-.085)/.085:0;
-    for(const lid of h.lids)lid.rotation.x=-.78+Math.max(0,Math.min(1,shut*1.3))*1.4}
+    for(const m of h.morphs){const w=m.morphTargetInfluences;w[0]=Math.max(0,Math.min(1,shut*1.3));w[1]=Math.min(1,h.jawOpen)*.34}}
   updateCape(h,dt);if(h.robe)updateHem(h,dt);
 }

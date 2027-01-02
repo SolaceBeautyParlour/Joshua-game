@@ -85,78 +85,117 @@ export function createCombat(G){
   const stone=new THREE.DodecahedronGeometry(.55),stoneMat=new THREE.MeshToonMaterial({color:0xa98a66});
   const rocks=Array.from({length:26},()=>{const m=add(new THREE.Mesh(stone,stoneMat));m.userData={v:new V3(),spin:new V3()};m.castShadow=true;return m});
 
-  /* kind: 'thunder' (Jericho's trumpets) or 'sun' (Joshua 10, when near defeat) */
+  /* The seven trumpets: a ring of rams' horns, and the wall that rises and comes down */
+  const hornMat=new THREE.MeshStandardMaterial({color:0xe2bc6a,emissive:0x7a4a10,roughness:.4,metalness:.3});
+  const pillarMat=new THREE.MeshBasicMaterial({map:beamTex,color:0xffd890,transparent:true,opacity:.35,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+  const horns=Array.from({length:7},()=>{const g=add(new THREE.Group());
+    const curve=new THREE.CatmullRomCurve3([[0,0,0],[0,.02,.28],[0,.12,.52],[0,.34,.66],[0,.52,.64]].map(v=>new V3(...v)));
+    const tube=new THREE.TubeGeometry(curve,24,1,10,false),pos=tube.attributes.position,c=new V3(),v=new V3();
+    for(let i=0;i<=24;i++){curve.getPointAt(i/24,c);const r=.03+.11*Math.pow(i/24,2);for(let j=0;j<=10;j++){const k=i*11+j;v.fromBufferAttribute(pos,k).sub(c).multiplyScalar(r).add(c);pos.setXYZ(k,v.x,v.y,v.z)}}
+    g.add(new THREE.Mesh(tube,hornMat));
+    const light=new THREE.Mesh(new THREE.CylinderGeometry(.05,.09,9,10,1,true),pillarMat);light.position.y=3.5;g.add(light);return g});
+  const blockGeo=new THREE.BoxGeometry(1,1,1),blockMat=new THREE.MeshStandardMaterial({color:0xb39670,roughness:.9});
+  const blocks=Array.from({length:72},()=>{const m=add(new THREE.Mesh(blockGeo,blockMat));m.userData={v:new V3(),a:0,row:0,spin:0};m.castShadow=true;return m});
+  /* the great stones from heaven (Joshua 10:11) */
+  const hailMat=new THREE.MeshBasicMaterial({color:0xfff6d8,fog:false});
+  const hail=Array.from({length:24},()=>{const m=add(new THREE.Mesh(stone,hailMat));m.userData={t:9,at:new V3(),e:null,hit:true,d:0};return m});
+  const hideProps=()=>{for(const o of props.children)o.visible=false};
+
+  /* kind: 'thunder' (Jericho: sound and falling walls, all at once) or 'sun' (Joshua 10: time stands still) */
   function ultimate(kind,done){
     const {P,hero}=G,origin=P.pos.clone(),face=P.face,isSun=kind==='sun';
     const foes=G.enemies.filter(e=>!e.dead&&e.h.g.position.distanceTo(origin)<22).sort((a,b)=>a.h.g.position.distanceTo(origin)-b.h.g.position.distanceTo(origin));
-    const strikes=foes.length?(isSun?10:7):0,gap=isSun?.17:.23;
-    const tRush=1.25,tLeap=tRush+strikes*gap+.15,tBoom=tLeap+1.05,tEnd=tBoom+2.1;
-    let n=0,boom=false,total=0,side=1,from=origin.clone(),to=origin.clone(),leapt=false;
     const fwd=new V3(Math.sin(face),0,Math.cos(face));
+    let total=0,n=0,boom=false,shown=false;
     const damage=(e,d,knock,stun,k)=>{const before=e.hp;G.hurt(e,d,knock,stun,k);total+=Math.round(before-Math.max(0,e.hp))};
     const see=(pos,at,dist,height,angle)=>{
       /* stay out of walls: pull the camera in until the line is clear */
       let d=dist;while(d>1.6&&!G.clear(at.x,at.z,at.x+Math.sin(angle)*d,at.z+Math.cos(angle)*d))d-=.6;
       G.view(at.x+Math.sin(angle)*d,height,at.z+Math.cos(angle)*d,at.x,pos,at.z)};
-    cinema(true,.55);title(isSun?'Sun, Stand Still':'Thunder of Jericho',isSun?'“Sun, stand thou still upon Gibeon.” — Joshua 10:12':'Seven trumpets. One shout. The wall comes down.',tRush+.35);
-    ui.tintColor=isSun?'255,190,40':'255,120,40';ui.tintWant=isSun?1:.45;
-    hero.mood='angry';hero.speaking=1.1;G.horn(isSun?4:3);
-    return {t:0,run(dt){
-      this.t+=dt;const t=this.t,p=hero.g.position;let act={name:'guard',t:0},air=false;
-      G.tickFallen(dt,!isSun);
-      if(isSun){props.visible=true;sun.visible=true;const k=smooth(t/1.2)*(1-smooth((t-tBoom-1)/1));
-        sun.position.set(origin.x+fwd.x*30,13,origin.z+fwd.z*30);sun.scale.setScalar(2+k*24+Math.sin(t*9)*.6)}else sun.visible=false;
-      if(t<tRush){
-        /* cut-in: close on the face, drifting in */
-        const k=t/tRush,a=face+.5-k*.75,d=1.55-k*.45;
-        G.view(p.x+Math.sin(a)*d,1.6+k*.05,p.z+Math.cos(a)*d,p.x+Math.sin(a+1.57)*.12,1.47,p.z+Math.cos(a+1.57)*.12);
-        if(R()<.6)G.particle(p.x+(R()-.5)*1.4,R()*.6,p.z+(R()-.5)*1.4,isSun?0xffe070:0xff8a20,.2,0,2+R()*3,0,.5,-1);
-        act=t<.6?{name:'guard',t:0}:{name:'raise',t:0};
-      }else if(t<tLeap&&strikes){
-        ui.linesWant=.8;
-        const i=Math.min(strikes-1,Math.floor((t-tRush)/gap)),local=((t-tRush)-i*gap)/gap;
-        if(i>=n){n=i+1;let e=null;for(let j=0;j<foes.length;j++){const c=foes[(i+j)%foes.length];if(!c.dead){e=c;break}}
-          if(e){const q=e.h.g.position;from.copy(p).setY(0);side=-side;const a=Math.atan2(q.x-from.x,q.z-from.z)+side*(.5+R()*.8);
-            to.set(q.x+Math.sin(a)*1.4,0,q.z+Math.cos(a)*1.4);G.open(to);P.face=Math.atan2(q.x-to.x,q.z-to.z);
-            slash(q.x,1.2+R()*.5,q.z,isSun?0xffe27a:0xffffff,5);
-            for(let s=1;s<7;s++)flare(from.x+(to.x-from.x)*s/7,1.1,from.z+(to.z-from.z)*s/7,.8,isSun?0xffd040:0xff7020,.16+s*.02);
-            G.burst(q.x,1.2,q.z,0xffc050,14,8);G.noise(.12,3200,.3);G.tone(260+n*55,.12,'sawtooth',.09);
-            damage(e,isSun?14:11,.6,1.2);G.shake(.18)}}
-        const k=smooth(local*1.7);p.set(from.x+(to.x-from.x)*k,0,from.z+(to.z-from.z)*k);P.pos.copy(p);hero.g.rotation.y=P.face;
-        const look=V.copy(p);see(1.15,look,3.4+(i%3)*.7,[1.3,2.6,.65][i%3],P.face+side*(1.5+(i%2)*.7));
-        act={name:'light',idx:i%4,t:.25+local*.6};
-      }else if(t<tBoom){
-        /* leap: seen from below */
-        if(!leapt){leapt=true;from.copy(p).setY(0);P.face=face}
-        const k=(t-tLeap)/(tBoom-tLeap),back=smooth(k*2);
-        p.set(from.x+(origin.x-from.x)*back,Math.sin(k*Math.PI*.85)*4.2,from.z+(origin.z-from.z)*back);P.pos.set(p.x,0,p.z);hero.g.rotation.y=face;
-        ui.linesWant=.35;const a=face+1.1-k*1.6;see(p.y+1.1,V.set(p.x,0,p.z),4.6,.45+k*.8,a);
-        for(let i=0;i<3;i++){const q=R()*TAU,r=2.4*(1-k)+.4;G.particle(p.x+Math.sin(q)*r,p.y+1+(R()-.5),p.z+Math.cos(q)*r,isSun?0xffe070:0xff9020,.22,-Math.sin(q)*r*3,0,-Math.cos(q)*r*3,.3,0)}
-        flare(p.x,p.y+2.6,p.z,.35+k*.55,isSun?0xfff0a0:0xffa040,.07);
-        act={name:'raise',t:0};air=true;
+    const total_=()=>{if(!shown&&total>0){shown=true;title(total+' damage',isSun?'Time stands still. Strike!':'',1.4);ui.barsWant=1}};
+    cinema(true,isSun?0:.4);title(isSun?'Sun, Stand Still':'Thunder of Jericho',isSun?'“Sun, stand thou still upon Gibeon.” — Joshua 10:12':'Seven trumpets. One shout. The wall comes down.',1.5);
+    ui.tintColor=isSun?'255,196,60':'150,170,255';ui.tintWant=isSun?1:.35;
+    hero.mood=isSun?null:'angry';hero.speaking=1.1;
+    props.visible=true;hideProps();
+    for(const m of hail){m.userData.t=9;m.userData.hit=true}
+    const finish=()=>{cinema(false);ui.tintWant=0;props.visible=false;hero.mood=null;hero.g.position.set(origin.x,0,origin.z);P.pos.copy(origin);P.face=face;done(total)};
+
+    /* ---------- the seven trumpets ---------- */
+    const tFirst=.9,gap=.34,tShout=tFirst+7*gap+.35,tFall=tShout+.75,tThunderEnd=tFall+1.9;
+    const thunder=(t,dt)=>{
+      let act={name:'guard',t:0};
+      horns.forEach((g,i)=>{const a=face+Math.PI+(i+.5)/7*TAU,at=tFirst+i*gap,k=smooth((t-at+.2)*5)*(1-smooth((t-tShout-.5)*2));
+        g.visible=k>0;g.position.set(origin.x+Math.sin(a)*3.4,1.5+Math.sin(t*3+i)*.06,origin.z+Math.cos(a)*3.4);g.rotation.y=a;g.scale.setScalar(k*1.7)});
+      if(t<tFirst){
+        /* low behind him as he plants his feet */
+        const k=t/tFirst;see(1.3,origin,2.6+k,.5,face+Math.PI+.5-k*.4);
+      }else if(t<tShout){
+        const i=Math.min(6,Math.floor((t-tFirst)/gap));
+        if(i>=n){n=i+1;const r=3+i*2.1;G.horn(1);G.tone(196+i*22,.45,'sawtooth',.14,30);G.shake(.14+i*.04);
+          G.ring(origin.x,origin.z,0xffe6b0,r,.45);G.burst(origin.x,.2,origin.z,0xd8c49a,10+i*3,4+i*1.6);
+          title(['One','Two','Three','Four','Five','Six','Seven'][i],'',gap+.1);
+          for(const e of foes)if(!e.dead&&e.h.g.position.distanceTo(origin)<r+1){const q=e.h.g.position;flare(q.x,1.2,q.z,1.6,0xffe6b0,.22);damage(e,9,1.4,.7)}}
+        /* the view climbs and widens with every blast */
+        const k=(t-tFirst)/(tShout-tFirst);see(1,origin,6+k*5,1.6+k*6,face+Math.PI-k*1.7);
+        act={name:'raise',t:1};
+      }else if(t<tFall){
+        /* the shout: close on the face while the wall heaves up round the field */
+        if(n===7){n=8;hero.speaking=1.4;title('SHOUT!','“Shout; for the Lord hath given you the city.” — Joshua 6:16',1.5);G.noise(1.2,900,.8);G.horn(4);ui.linesWant=.9;
+          blocks.forEach((m,i)=>{const a=(i%24+(i/24|0)*.5)/24*TAU,row=i/24|0;Object.assign(m.userData,{a,row,spin:(R()-.5)*3});m.userData.v.set(0,0,0);m.scale.set(2.5,1.05,.8);m.rotation.set(0,a,0)})}
+        const k=(t-tShout)/(tFall-tShout),up=smooth(k*1.25);
+        for(const m of blocks){const {a,row}=m.userData;m.visible=true;m.position.set(origin.x+Math.sin(a)*10,-3+up*(3.52+row*1.08),origin.z+Math.cos(a)*10)}
+        if(R()<.9)G.particle(origin.x+(R()-.5)*18,.2,origin.z+(R()-.5)*18,0xd8c49a,.5,0,1+R()*3,0,.6,2);
+        const a=face+.35-k*.5;G.view(origin.x+Math.sin(a)*(1.9-k*.4),1.5,origin.z+Math.cos(a)*(1.9-k*.4),origin.x,1.55,origin.z);
+        act={name:'raise',t:1};
       }else{
-        if(!boom){boom=true;ui.linesWant=0;ui.tintWant=.2;p.set(origin.x,0,origin.z);P.pos.copy(origin);
-          G.flash(1);G.shake(1.1);G.noise(2.4,360,1);G.tone(52,1.8,'sine',.5,-30);
-          for(const s of[7,12,17,23])G.ring(p.x,p.z,isSun?0xfff0a0:0xffd48a,s,.4+s*.035);
-          G.burst(p.x,.4,p.z,0xd8c49a,70,14,2.4);G.burst(p.x,.8,p.z,0xffc040,60,18,1.6);G.impact(p.x,2,p.z,260);
-          props.visible=true;
-          rocks.forEach((m,i)=>{const a=i/rocks.length*TAU+R()*.3,r=1.5+R()*5;m.position.set(p.x+Math.sin(a)*r,.3,p.z+Math.cos(a)*r);m.scale.setScalar(.3+R()*.9);
-            m.userData.v.set(Math.sin(a)*(3+R()*6),5+R()*10,Math.cos(a)*(3+R()*6));m.userData.spin.set(R()*8,R()*8,R()*8)});
-          for(const e of[...G.enemies])if(!e.dead&&e.h.g.position.distanceTo(origin)<20){const q=e.h.g.position;slash(q.x,1.3,q.z,0xffffff,6);
-            damage(e,isSun?(e.boss?250:230):(e.boss?170:200),9,1.5,'launch');G.stagger(e,2)}
-        }
-        const k=t-tBoom;
-        if(k>.55&&total>=60&&!this.shown){this.shown=true;title(total+' damage','',1.3);ui.barsWant=1}
-        see(1.4,V.copy(origin),10-smooth(k/2)*3,4.6-k*1.2,face+2.5+k*.35);
-        act=k<.55?{name:'light',idx:4,t:.65}:{name:'raise',t:0};
+        if(!boom){boom=true;ui.linesWant=0;ui.tintWant=.15;G.flash(1);G.shake(1.4);G.noise(3,300,1);G.tone(48,2.2,'sine',.55,-26);
+          for(const s of[7,11,15,20])G.ring(origin.x,origin.z,0xffd48a,s,.4+s*.035);
+          G.burst(origin.x,.4,origin.z,0xd8c49a,80,14,2.4);G.impact(origin.x,2,origin.z,260);
+          for(const m of blocks){const {a,row}=m.userData,f=3+row*2.4+R()*3;m.userData.v.set(Math.sin(a)*f,1+row*2+R()*3,Math.cos(a)*f)}
+          for(const e of[...G.enemies])if(!e.dead&&e.h.g.position.distanceTo(origin)<20){const q=e.h.g.position;slash(q.x,1.3,q.z,0xcfe0ff,6);damage(e,e.boss?170:200,9,1.5,'launch');G.stagger(e,2)}}
+        const k=t-tFall;
+        for(const m of blocks){const v=m.userData.v;v.y-=16*dt;m.position.addScaledVector(v,dt);m.rotation.x+=m.userData.spin*dt;m.rotation.z+=m.userData.spin*.6*dt;
+          if(m.position.y<.35){m.position.y=.35;v.y*=-.25;v.x*=.75;v.z*=.75;m.userData.spin*=.7}m.visible=k<1.7}
+        if(k>.5)total_();
+        see(1.6,origin,13-smooth(k/2)*3,6.5-k*1.6,face+Math.PI*.72+k*.25);
+        act=k<.5?{name:'light',idx:4,t:.65}:{name:'raise',t:1};
       }
-      const b=boom?t-tBoom:9;beam.visible=core.visible=b<1.2;
-      if(beam.visible){const w=.5+smooth(b*4)*1.6*(1-smooth((b-.5)*1.6)),h=26;beamMat.opacity=.55*(1-smooth((b-.45)*1.4));
-        for(const m of[beam,core]){m.position.set(origin.x,h/2,origin.z);m.scale.set(w,h,w);m.rotation.y=t*3}}
-      for(const m of rocks){m.visible=boom&&b<1.8;if(!m.visible)continue;const v=m.userData.v,s=m.userData.spin;v.y-=18*dt;m.position.addScaledVector(v,dt);if(m.position.y<.2){m.position.y=.2;v.y*=-.3;v.x*=.6;v.z*=.6}m.rotation.x+=s.x*dt;m.rotation.y+=s.y*dt}
-      G.animate(hero,dt,0,act,air,G.time());
-      if(t>tEnd){cinema(false);ui.tintWant=0;props.visible=false;hero.mood=null;p.set(origin.x,0,origin.z);P.pos.copy(origin);P.face=face;done(total)}
-    }};
+      G.tickFallen(dt,true);
+      G.animate(hero,dt,0,act,false,G.time());
+      if(t>tThunderEnd)finish();
+    };
+
+    /* ---------- the sun stands still ---------- */
+    const tSky=1.6,drops=Math.min(hail.length,foes.length?foes.length*2:6),step=.14,tLast=tSky+drops*step+.75,tSunEnd=tLast+1.5;
+    const still=(t,dt)=>{
+      const rise=smooth(t/tSky);
+      sun.visible=true;sun.position.set(origin.x+fwd.x*30,6+rise*12,origin.z+fwd.z*30);sun.scale.setScalar(3+rise*22*(1-smooth((t-tSunEnd+.6)/.6))+Math.sin(t*2)*.4);
+      /* motes hang motionless in the air: nothing moves but him */
+      if(t<tSky&&R()<.8){const a=R()*TAU,r=1+R()*7;G.particle(origin.x+Math.sin(a)*r,.3+R()*3,origin.z+Math.cos(a)*r,0xffe9a0,.09,0,0,0,tSunEnd-t,0)}
+      if(t<tSky){
+        /* from behind and below: the man, the raised sword, the sun */
+        const k=t/tSky,a=face+Math.PI+.42-k*.25;G.view(origin.x+Math.sin(a)*(3.2-k*.5),.55,origin.z+Math.cos(a)*(3.2-k*.5),origin.x+fwd.x*8,2.6+k*2,origin.z+fwd.z*8);
+      }else{
+        const i=Math.floor((t-tSky)/step);
+        while(n<=i&&n<drops){const m=hail[n],e=foes.length?foes[n%foes.length]:null;
+          const at=e?e.h.g.position.clone():new V3(origin.x+Math.sin(n*2.4)*4,0,origin.z+Math.cos(n*2.4)*4);
+          Object.assign(m.userData,{t:0,hit:false,e,d:e&&n>=foes.length?(e.boss?95:85):35});m.userData.at.copy(at).setY(0);m.scale.setScalar(.7+R()*.5);n++}
+        const wide=(t-tSky)/(tSunEnd-tSky);see(1.6,origin,11+wide*3,3+wide*3,face+Math.PI+1.35-wide*.9);
+      }
+      G.tickFallen(dt,false);
+      for(const m of hail){const u=m.userData;if(u.t>8)continue;u.t+=dt;const k=Math.min(1,u.t/.55);m.visible=k<1;
+        m.position.set(u.at.x+(1-k)*3,.4+(1-k*k)*18,u.at.z+(1-k)*3);m.rotation.x+=dt*9;
+        if(m.visible&&R()<.7)G.particle(m.position.x,m.position.y+.4,m.position.z,0xffd060,.35,0,1,0,.25,0);
+        if(k>=1&&!u.hit){u.hit=true;u.t=9;G.ring(u.at.x,u.at.z,0xfff0a0,2.6,.35);G.burst(u.at.x,.4,u.at.z,0xe8d8a8,18,7,1.1);flare(u.at.x,1,u.at.z,2.6,0xfff0a0,.2);G.noise(.25,700,.5);G.shake(.22);
+          if(u.e&&!u.e.dead){damage(u.e,u.d,.2,.6);G.stagger(u.e,2)}}}
+      if(t>tLast)total_();
+      G.animate(hero,dt,0,t<tLast?{name:'raise',t:1}:{name:'guard',t:0},false,G.time());
+      if(t>tSunEnd){finish();G.freeze(8)}
+    };
+
+    G.horn(isSun?2:3);
+    if(isSun)G.tone(220,2.6,'triangle',.18,220);
+    return {t:0,run(dt){this.t+=dt;(isSun?still:thunder)(this.t,dt)}};
   }
   const V=new V3();
   return {hit,slash,flare,title,cinema,update,before:before_,after,clear,ultimate,ui};

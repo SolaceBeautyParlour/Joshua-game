@@ -1,3 +1,22 @@
+JOSHUA - REALISTIC CHARACTERS UPDATE
+Upload every file in this package and replace the old ones, including
+chars.json (about 7 MB now). You can delete anime.js and faces.json.
+After uploading, reload the page fully so the phone does not keep old files.
+
+- New human characters: textured skin, real eyes, eyebrows, lashes, hair,
+  beards and gowns.
+- Moses holds his staff properly and raises it to strike the rock.
+- The rock at Horeb is a crag; story cameras stay in front of scenery.
+- The marker in Jericho now sits on Rahab.
+- A boss can no longer be left hanging in the air.
+- Two different ultimates. Thunder of Jericho: seven trumpet blasts, then the
+  wall crashes down. Sun, Stand Still: stones fall from heaven and enemies
+  stay frozen for 8 seconds.
+- Smoother edges, less glare on armour, no sky seam, no black sheets on the
+  ground, grass tufts in place of dark cones.
+
+---------------------------------------------------------------------------
+
 JOSHUA - ANIMATION UPDATE
 Upload every file in this package together, including the new ones:
 cloth.js, stage.js and spring.js. Replace the old files.
